@@ -584,7 +584,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 16;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 17;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -652,6 +652,15 @@ var Core = (function () {
       if (!(me.r.admin || me.r.verw || eig)) return { ok: false, error: 'Das darfst du nicht ändern.' };
       if (cfg.sent && cfg.sent[am + '|' + alt0.d]) return { ok: false, error: 'Diese Abrechnung ist schon verschickt. Setze sie zuerst auf „Wieder offen“.' };
       var dpt = finde(cfg.depts, alt0.d), pers = !!alt0.p;
+      /* Datum ändern: nur Admins, nur bei Tages-Einträgen, nicht in einen Monat mit schon verschickter Abrechnung */
+      var zNeu = alt0.z, nm = am;
+      if (req.e && req.e.z && req.e.z !== alt0.z) {
+        if (!me.r.admin) return { ok: false, error: 'Das Datum dürfen nur Admins ändern.' };
+        if (pers) return { ok: false, error: 'Bei Personen-Einträgen lässt sich das Datum nicht ändern.' };
+        if (!istTag(req.e.z)) return { ok: false, error: 'Das Datum ist ungültig.' };
+        zNeu = req.e.z; nm = zNeu.slice(0, 7);
+        if (nm !== am && cfg.sent && cfg.sent[nm + '|' + alt0.d]) return { ok: false, error: 'Für diesen Monat ist die Abrechnung dieser Abteilung schon verschickt. Setze sie zuerst auf „Wieder offen“.' };
+      }
       var neuIt = posten(cfg, req.e && req.e.it, pers);
       /* Preise bleiben, wie sie beim Eintragen waren: gleicher Artikel behält Preis, Kistengröße und Rabatt */
       neuIt = neuIt.map(function (x) {
@@ -663,10 +672,11 @@ var Core = (function () {
       if (!neuIt.length && !pers) return { ok: false, error: 'Bitte mindestens eine Menge eintragen. Zum Entfernen nimm „Löschen“.' };
       if (!neuIt.length) { io.del([alt0.id]); }
       else {
-        var e2 = JSON.parse(JSON.stringify(alt0)); e2.it = neuIt; delete e2.v; if (vm1) e2.v = vm1; e2.ch = me.name; e2.chAt = io.now();
+        var e2 = JSON.parse(JSON.stringify(alt0)); e2.it = neuIt; e2.z = zNeu; delete e2.v; if (vm1) e2.v = vm1; e2.ch = me.name; e2.chAt = io.now();
         io.ersetze(alt0.id, e2);
       }
-      return antwort({ ent: meine(io.entries([am])), monate: [am] });
+      var mm = nm === am ? [am] : [am, nm];
+      return antwort({ ent: meine(io.entries(mm)), monate: mm });
     }
 
     /* ---------- Monat einer Abteilung stornieren (nur Admin): Einträge bleiben im Blatt, zählen aber nirgends mehr ---------- */

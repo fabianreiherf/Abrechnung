@@ -1182,7 +1182,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 16;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 17;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -1250,6 +1250,15 @@ var Core = (function () {
       if (!(me.r.admin || me.r.verw || eig)) return { ok: false, error: 'Das darfst du nicht ändern.' };
       if (cfg.sent && cfg.sent[am + '|' + alt0.d]) return { ok: false, error: 'Diese Abrechnung ist schon verschickt. Setze sie zuerst auf „Wieder offen“.' };
       var dpt = finde(cfg.depts, alt0.d), pers = !!alt0.p;
+      /* Datum ändern: nur Admins, nur bei Tages-Einträgen, nicht in einen Monat mit schon verschickter Abrechnung */
+      var zNeu = alt0.z, nm = am;
+      if (req.e && req.e.z && req.e.z !== alt0.z) {
+        if (!me.r.admin) return { ok: false, error: 'Das Datum dürfen nur Admins ändern.' };
+        if (pers) return { ok: false, error: 'Bei Personen-Einträgen lässt sich das Datum nicht ändern.' };
+        if (!istTag(req.e.z)) return { ok: false, error: 'Das Datum ist ungültig.' };
+        zNeu = req.e.z; nm = zNeu.slice(0, 7);
+        if (nm !== am && cfg.sent && cfg.sent[nm + '|' + alt0.d]) return { ok: false, error: 'Für diesen Monat ist die Abrechnung dieser Abteilung schon verschickt. Setze sie zuerst auf „Wieder offen“.' };
+      }
       var neuIt = posten(cfg, req.e && req.e.it, pers);
       /* Preise bleiben, wie sie beim Eintragen waren: gleicher Artikel behält Preis, Kistengröße und Rabatt */
       neuIt = neuIt.map(function (x) {
@@ -1261,10 +1270,11 @@ var Core = (function () {
       if (!neuIt.length && !pers) return { ok: false, error: 'Bitte mindestens eine Menge eintragen. Zum Entfernen nimm „Löschen“.' };
       if (!neuIt.length) { io.del([alt0.id]); }
       else {
-        var e2 = JSON.parse(JSON.stringify(alt0)); e2.it = neuIt; delete e2.v; if (vm1) e2.v = vm1; e2.ch = me.name; e2.chAt = io.now();
+        var e2 = JSON.parse(JSON.stringify(alt0)); e2.it = neuIt; e2.z = zNeu; delete e2.v; if (vm1) e2.v = vm1; e2.ch = me.name; e2.chAt = io.now();
         io.ersetze(alt0.id, e2);
       }
-      return antwort({ ent: meine(io.entries([am])), monate: [am] });
+      var mm = nm === am ? [am] : [am, nm];
+      return antwort({ ent: meine(io.entries(mm)), monate: mm });
     }
 
     /* ---------- Monat einer Abteilung stornieren (nur Admin): Einträge bleiben im Blatt, zählen aber nirgends mehr ---------- */
@@ -2118,6 +2128,7 @@ var Core = (function () {
     e.it.forEach(function (it) { S.eq[it.a] = { k: it.k || 0, f: it.f || 0 }; });
     var arts = aktArts(); e.it.forEach(function (it) { if (!Core.finde(arts, it.a) && Core.finde(S.cfg.arts, it.a)) arts.push(Core.finde(S.cfg.arts, it.a)); });
     sheet('Eintrag ändern', '<p class="hint">' + esc(tagText(e.z)) + ' · eingetragen von ' + esc(e.by) + '. Preise bleiben wie beim Eintragen.</p>' +
+      (rechte().admin && !e.p ? '<label class="feld"><span>Datum (nur Admins)</span><input id="edat" type="date" value="' + esc(e.z) + '"></label>' : '') +
       '<label class="feld vmfeld"><span>Vermerk (optional, steht auf der Rechnung)</span><input id="evm" maxlength="120" autocomplete="off" value="' + esc(e.v || '') + '"></label>' +
       '<div class="gks rollen" id="eKarten">' + arts.map(function (a, i) { return artKarte('e', a, i, S.eq[a.id] || {}, true, d.rabatt); }).join('') + '</div>' +
       '<div class="bar gross fest" id="eBar"><div class="txt"><small id="eSumS"></small><b class="num" id="eSum">0,00 €</b></div><button class="btn" data-act="aendernSpeichern" data-busy><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>Speichern</button></div>', 'hoch');
@@ -3172,7 +3183,8 @@ var Core = (function () {
       var it = editItems(S.eq, e0).map(function (i) { return { a: i.a, k: i.k, f: i.f }; });
       if (!it.length) { toast('Bitte mindestens eine Menge eintragen. Zum Entfernen nimm den Papierkorb.', true); return; }
       var v = ($('#evm') ? $('#evm').value : '').trim().slice(0, 120);
-      tu(api('aendern', { id: e0.id, monat: e0.z.slice(0, 7), e: { it: it, v: v } }), 'Geändert').then(function () { schliesse(); render(); }, function () {});
+      var nz = $('#edat') ? $('#edat').value : '', ee = { it: it, v: v }; if (nz && nz !== e0.z) ee.z = nz;
+      tu(api('aendern', { id: e0.id, monat: e0.z.slice(0, 7), e: ee }), 'Geändert').then(function () { schliesse(); render(); }, function () {});
     },
     loeschen: function (b) {
       if (!b.classList.contains('scharf')) { b.classList.add('scharf'); b.textContent = 'Löschen?'; setTimeout(function () { if (b.isConnected) { b.classList.remove('scharf'); b.innerHTML = I.weg; } }, 3500); return; }
