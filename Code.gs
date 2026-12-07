@@ -483,9 +483,17 @@ var Core = (function () {
   }
 
   /* ---------- Positionen eines Eintrags: Preise werden eingefroren ---------- */
+  /* Eigener Artikel (einmalig, nur auf dieser Rechnung): Name, Preis in Cent (auch negativ), Anzahl */
+  function xId(n) { return 'x:' + (String(n).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sonst'); }
+  function xPosten(x) {
+    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 999);
+    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 100000 || f < 1) return null;
+    return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück', x: 1 };
+  }
   function posten(cfg, liste, nurStueck) {
     var items = [];
     (Array.isArray(liste) ? liste : []).forEach(function (x) {
+      if (x && x.x) { var xp = xPosten(x); if (xp) items.push(xp); return; }
       var art = finde(cfg.arts, x && x.a); if (!art) return;
       var st = art.typ === 'stueck', k = (nurStueck || st) ? 0 : ganz(x.k, 999), f = ganz(x.f, 9999);
       if (!k && !f) return;
@@ -584,7 +592,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 17;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 18;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -665,7 +673,7 @@ var Core = (function () {
       /* Preise bleiben, wie sie beim Eintragen waren: gleicher Artikel behält Preis, Kistengröße und Rabatt */
       neuIt = neuIt.map(function (x) {
         var o = (alt0.it || []).filter(function (y) { return y.a === x.a; })[0];
-        if (o) { x.n = o.n; x.pr = o.pr; x.ks = o.ks; x.rt = o.rt; x.rv = o.rv; if (o.eh) x.eh = o.eh; }
+        if (o && !x.x) { x.n = o.n; x.pr = o.pr; x.ks = o.ks; x.rt = o.rt; x.rv = o.rv; if (o.eh) x.eh = o.eh; }
         return x;
       });
       var vm1 = str(req.e && req.e.v, 120);
@@ -847,7 +855,7 @@ var Core = (function () {
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
       if (bb.leer) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
-      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
+      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function darfEntwurf(x) { return me.r.admin || me.r.abr || x.byId === me.id; }
@@ -978,5 +986,5 @@ var Core = (function () {
     return { ok: false, error: 'Unbekannte Anfrage.' };
   }
 
-  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, istTag: istTag, istMonat: istMonat, finde: finde };
+  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, xId: xId, istTag: istTag, istMonat: istMonat, finde: finde };
 })();
