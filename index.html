@@ -539,6 +539,11 @@ a.btn { text-decoration: none; }
 .xw:empty { display: none; }
 .xz.neg input[data-xf="p"], .xz.neg .xs { color: #ff6b6b; border-color: #ff6b6b; }
 .gk-x > .btn { margin-top: 6px; }
+.xr .pw { display: flex; gap: 6px; }
+.xr .pw input { min-width: 0; }
+.pm { flex: none; width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.08); color: inherit; font-size: 20px; font-weight: 700; }
+.xz.neg .pm { color: #ff6b6b; border-color: #ff6b6b; }
+.xr { grid-template-columns: 1.6fr 1fr auto auto; }
 </style>
 </head>
 <body>
@@ -1095,8 +1100,8 @@ var Core = (function () {
   /* Eigener Artikel (einmalig, nur auf dieser Rechnung): Name, Preis in Cent (auch negativ), Anzahl */
   function xId(n) { return 'x:' + (String(n).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sonst'); }
   function xPosten(x) {
-    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 999);
-    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 100000 || f < 1) return null;
+    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 9999);
+    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || f < 1) return null;
     return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück', x: 1 };
   }
   function posten(cfg, liste, nurStueck) {
@@ -1464,7 +1469,7 @@ var Core = (function () {
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
       if (bb.leer) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
-      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
+      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function darfEntwurf(x) { return me.r.admin || me.r.abr || x.byId === me.id; }
@@ -2096,13 +2101,13 @@ var Core = (function () {
       out.push(it);
     });
     (q._x || []).forEach(function (x) {
-      var n = String(x.n || '').trim().slice(0, 40), pr = xCent(x.p), f = Math.min(999, Math.round(Number(x.f) || 0));
+      var n = String(x.n || '').trim().slice(0, 40), pr = xCent(x.p), f = Math.min(9999, Math.round(Number(x.f) || 0));
       if (n && pr && f >= 1) out.push({ x: 1, a: Core.xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück' });
     });
     return out;
   }
   /* ---- Eigener Artikel: Name, Preis und Anzahl nur für diesen Eintrag ---- */
-  function xCent(p) { var v = parseFloat(String(p == null ? '' : p).replace(/[\s€]/g, '').replace(',', '.')); if (!isFinite(v)) return 0; v = Math.round(v * 100); return Math.abs(v) > 100000 ? 0 : v; }
+  function xCent(p) { var v = parseFloat(String(p == null ? '' : p).replace(/[\s€]/g, '').replace(',', '.')); if (!isFinite(v)) return 0; v = Math.round(v * 100); return Math.abs(v) > 1000000 ? 0 : v; }
   function xQ(ctx) { return ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : S.pq; }
   function xListe(q) { if (!q._x || !q._x.length) q._x = [{ n: '', p: '', f: '' }]; return q._x; }
   function xUpd(ctx, live) { if (ctx === 'd') sumUpd(live); else if (ctx === 'f') frUpd(live); else if (ctx === 'e') eUpd(live); else pSumUpd(live); }
@@ -2113,11 +2118,11 @@ var Core = (function () {
     var pr = xCent(l.p), f = Math.round(Number(l.f) || 0), n = String(l.n || '').trim(), s = $('.xs', z), w = $('.xw', z);
     z.classList.toggle('neg', pr < 0);
     s.textContent = pr && f > 0 ? eur(pr * f) : '';
-    w.textContent = f > 0 && (!n || !pr) ? (!n ? 'Es fehlt noch der Name.' : 'Es fehlt noch der Preis.') : (String(l.p || '').trim() && !pr ? 'Der Preis muss eine Zahl bis 1000 sein, z. B. 12,50 oder -5.' : '');
+    w.textContent = f > 0 && (!n || !pr) ? (!n ? 'Es fehlt noch der Name.' : 'Es fehlt noch der Preis.') : (String(l.p || '').trim() && !pr ? 'Der Preis muss eine Zahl bis 10.000 sein, z. B. 12,50 oder -5.' : '');
   }
   function xZeile(ctx, l, i, mitWeg) {
     return '<div class="xz" data-xc="' + ctx + '" data-xi="' + i + '"><input class="xn" data-xf="n" maxlength="40" autocomplete="off" placeholder="Name, z. B. Sektempfang" aria-label="Name" value="' + esc(l.n || '') + '">' +
-      '<div class="xr"><label><span>Preis in €</span><input data-xf="p" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Einzelpreis in Euro" value="' + esc(l.p || '') + '"></label>' +
+      '<div class="xr"><label><span>Preis in €</span><span class="pw"><button class="pm" type="button" data-act="xVz" data-ctx="' + ctx + '" data-i="' + i + '" aria-label="Plus oder Minus umschalten">±</button><input data-xf="p" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Einzelpreis in Euro" value="' + esc(l.p || '') + '"></span></label>' +
       '<label><span>Anzahl</span><input data-xf="f" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Anzahl" value="' + esc(l.f || '') + '"></label>' +
       '<b class="xs num"></b>' + (mitWeg ? '<button class="mini" type="button" data-act="xWeg" data-ctx="' + ctx + '" data-i="' + i + '" aria-label="Zeile entfernen">' + I.weg + '</button>' : '') + '</div><small class="xw"></small></div>';
   }
@@ -3232,6 +3237,10 @@ var Core = (function () {
       A.heimT = setTimeout(function () { if (S.screen === 'dept' && S.dept === d.id && !$('#sheet') && !draftItems(S.draft).length) zurueck(); }, 1250);
     },
     xPlus: function (b) { var cx = b.getAttribute('data-ctx'); xListe(xQ(cx)).push({ n: '', p: '', f: '' }); xNeuZeichnen(cx); },
+    xVz: function (b) {
+      var cx = b.getAttribute('data-ctx'), z = b.closest('.xz'), l = xListe(xQ(cx))[+b.getAttribute('data-i')], inp = $('[data-xf="p"]', z); if (!l) return;
+      var p = String(l.p || '').trim(); l.p = p.charAt(0) === '-' ? p.slice(1) : '-' + p; inp.value = l.p; xAnzeige(z, l); xUpd(cx, false); inp.focus();
+    },
     xWeg: function (b) { var cx = b.getAttribute('data-ctx'), l = xListe(xQ(cx)); l.splice(+b.getAttribute('data-i'), 1); xNeuZeichnen(cx); xUpd(cx, false); },
     bearbeite: function (b) { sheetAendern(b.getAttribute('data-id')); },
     aendernSpeichern: function () {

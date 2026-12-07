@@ -486,8 +486,8 @@ var Core = (function () {
   /* Eigener Artikel (einmalig, nur auf dieser Rechnung): Name, Preis in Cent (auch negativ), Anzahl */
   function xId(n) { return 'x:' + (String(n).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sonst'); }
   function xPosten(x) {
-    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 999);
-    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 100000 || f < 1) return null;
+    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 9999);
+    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || f < 1) return null;
     return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück', x: 1 };
   }
   function posten(cfg, liste, nurStueck) {
@@ -855,7 +855,7 @@ var Core = (function () {
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
       if (bb.leer) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
-      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
+      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function darfEntwurf(x) { return me.r.admin || me.r.abr || x.byId === me.id; }
