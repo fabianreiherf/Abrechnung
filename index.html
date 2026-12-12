@@ -1216,7 +1216,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 21;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 22;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2489,13 +2489,31 @@ var Core = (function () {
       f('normal', 10, MUT); t('Interne Getränkeabrechnung', L + 24, 28.5);
       f('bold', 17, BLAU); t('Getränkeabrechnung', R, 26, 'right');
       linie(L, 39, R, 0.5, BLAU);
-      g.flaeche(L, 45, B, 17, 2, SOFT);
-      var felder = [b.frei ? ['Für', b.dept.name] : ['Abteilung', b.dept.name], b.frei ? ['Datum', tagText(b.tag)] : ['Zeitraum', monatText(b.monat)], ['Erstellt am', tagText(E.am)], ['Erstellt von', E.von]], w = B / 4;
+      var felder = [b.frei ? ['Für', b.dept.name] : ['Abteilung', b.dept.name], b.frei ? ['Datum', tagText(b.tag)] : ['Zeitraum', monatText(b.monat)], ['Erstellt am', tagText(E.am)], ['Erstellt von', E.von]], w = B / 4, mw = w - 6;
+      /* Zu lange Texte brechen in die nächste Zeile um (höchstens 3 Zeilen) */
+      function umbruch(text) {
+        var wo = String(text).split(/\s+/), zl = [], cur = '';
+        wo.forEach(function (wt) {
+          var t2 = cur ? cur + ' ' + wt : wt;
+          if (g.breite(t2) <= mw) { cur = t2; return; }
+          if (cur) { zl.push(cur); cur = ''; }
+          while (g.breite(wt) > mw && wt.length > 1) { var k = wt.length - 1; while (k > 1 && g.breite(wt.slice(0, k)) > mw) k--; zl.push(wt.slice(0, k)); wt = wt.slice(k); }
+          cur = wt;
+        });
+        if (cur) zl.push(cur);
+        if (zl.length > 3) { zl = zl.slice(0, 3); zl[2] = passt(zl[2] + '…', mw); }
+        return zl;
+      }
+      var umb = felder.map(function (x) { f('bold', 11.5, FG); if (g.breite(x[1]) <= mw) return [x[1]]; f('bold', 9.5, FG); return umbruch(x[1]); });
+      var nZ = Math.max.apply(null, umb.map(function (z) { return z.length; })), hBox = nZ > 2 ? 17 + (nZ - 2) * 4.3 : 17;
+      g.flaeche(L, 45, B, hBox, 2, SOFT);
       felder.forEach(function (x, i) {
         f('normal', 8.5, MUT); t(x[0], L + 4.5 + i * w, 51.5);
-        f('bold', 11.5, FG); if (g.breite(x[1]) > w - 6) f('bold', 9.5, FG); t(passt(x[1], w - 6), L + 4.5 + i * w, 57.6);
+        var z = umb[i];
+        if (z.length === 1) { f('bold', g.breite(x[1]) > mw ? 9.5 : 11.5, FG); t(z[0], L + 4.5 + i * w, 57.6); }
+        else { f('bold', 9.5, FG); z.forEach(function (ln, j) { t(ln, L + 4.5 + i * w, 56.4 + j * 4.3); }); }
       });
-      y = 72;
+      y = 72 + (hBox - 17);
     }
     function h2(text) { f('bold', 11.5, BLAU); t(text, L, y); y += 4; }
     function platz(h, wiederholen) { if (y + h <= UNTEN) return; g.neueSeite(); kopf(); if (wiederholen) wiederholen(); }
