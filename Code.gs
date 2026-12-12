@@ -379,6 +379,11 @@ var Core = (function () {
   function str(x, max) { return String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max || 80); }
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
+  /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
+  var EINHEITEN = ['Stück', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
+  function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
+  function r2(n) { return Math.round(n * 100) / 100; }
   function cent(euro) { return Math.round(Number(euro) * 100); }
   function istTag(z) { return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(z); }
   function istMonat(z) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(z); }
@@ -486,16 +491,16 @@ var Core = (function () {
   /* Eigener Artikel (einmalig, nur auf dieser Rechnung): Name, Preis in Cent (auch negativ), Anzahl */
   function xId(n) { return 'x:' + (String(n).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sonst'); }
   function xPosten(x) {
-    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 9999);
-    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || f < 1) return null;
-    return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück', x: 1 };
+    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), eh = str(x.eh, 14) || 'Stück', f = menge(x.f, eh);
+    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || !(f > 0)) return null;
+    return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: eh, x: 1 };
   }
   function posten(cfg, liste, nurStueck) {
     var items = [];
     (Array.isArray(liste) ? liste : []).forEach(function (x) {
       if (x && x.x) { var xp = xPosten(x); if (xp) items.push(xp); return; }
       var art = finde(cfg.arts, x && x.a); if (!art) return;
-      var st = art.typ === 'stueck', k = (nurStueck || st) ? 0 : ganz(x.k, 999), f = ganz(x.f, 9999);
+      var st = art.typ === 'stueck', k = (nurStueck || st) ? 0 : ganz(x.k, 999), f = st ? menge(x.f, art.einheit) : ganz(x.f, 9999);
       if (!k && !f) return;
       var item = { a: art.id, n: art.name, pr: cent(art.preis), ks: st ? 0 : Math.max(1, ganz(art.kiste, 999)), rt: st ? 'none' : (art.rt || 'none'), rv: st ? 0 : (Number(art.rv) || 0), k: k, f: f };
       if (st) item.eh = art.einheit || 'Stück';   /* normaler Artikel: nur Preis je Stück, keine Kiste */
@@ -529,7 +534,7 @@ var Core = (function () {
       (e.it || []).forEach(function (it) {
         var sig = [it.a, it.pr, it.ks, it.rt, it.rv, e.rab ? 1 : 0].join('|');
         if (!u.grp[sig]) u.grp[sig] = { a: it.a, pr: it.pr, ks: it.ks, rt: it.rt, rv: it.rv, rab: !!e.rab, n: 0 };
-        u.grp[sig].n += (it.k || 0) * it.ks + (it.f || 0);
+        u.grp[sig].n = r2(u.grp[sig].n + (it.k || 0) * it.ks + (it.f || 0));
         if (!artInfo[it.a]) { artInfo[it.a] = { a: it.a }; artSeen.push(it.a); }
         var ai0 = artInfo[it.a]; ai0.name = it.n; ai0.pr = it.pr; ai0.ks = it.ks; ai0.st = !it.ks; ai0.eh = it.ks ? '' : (it.eh || 'Stück');
       });
@@ -538,7 +543,7 @@ var Core = (function () {
     cfg.arts.forEach(function (a) { if (artInfo[a.id]) { artInfo[a.id].sorten = a.sorten || ''; arts.push(artInfo[a.id]); } });
     artSeen.forEach(function (id) { if (arts.indexOf(artInfo[id]) < 0) arts.push(artInfo[id]); });
 
-    var pos = {}, posOrder = [], zwischen = 0, rabatt = 0, nRab = 0, pctSet = {}, nurPct = true, kistenGes = 0, flGes = 0, stGes = 0, cum = {}, mArt = {};
+    var stEh = {}, pos = {}, posOrder = [], zwischen = 0, rabatt = 0, nRab = 0, pctSet = {}, nurPct = true, kistenGes = 0, flGes = 0, stGes = 0, cum = {}, mArt = {};
     /* Bei Abteilungen pro Tag zählen die Flaschen über den ganzen Monat zusammen: 28 einzelne Flaschen an verschiedenen Tagen ergeben 1 Kiste + 4 Flaschen.
        Der Rabatt für eine volle Kiste fällt an dem Tag an, an dem sie voll wird. Dafür werden die Tage der Reihe nach durchgegangen. */
     if (!person) order.sort(function (a, b) { return units[a].z < units[b].z ? -1 : units[a].z > units[b].z ? 1 : 0; });
@@ -550,14 +555,14 @@ var Core = (function () {
         if (!person && g.ks > 0) { var c0 = cum[sig] || 0, c1 = c0 + g.n; cum[sig] = c1; voll = Math.floor(c1 / g.ks) - Math.floor(c0 / g.ks); }
         var jeKiste = g.rab ? kistenRabatt(g.pr, g.ks, g.rt, g.rv) : 0, rab = voll * jeKiste;
         if (!row.arts[g.a]) row.arts[g.a] = { k: 0, f: 0, n: 0, b: 0 };
-        row.arts[g.a].k += dk; row.arts[g.a].f += rest; row.arts[g.a].n += g.n; row.arts[g.a].b += g.n * g.pr - rab;
-        if (!mArt[g.a]) mArt[g.a] = { n: 0, k: 0, f: 0, b: 0 }; mArt[g.a].b += g.n * g.pr - rab;
-        row.rabatt += rab; row.betrag += g.n * g.pr - rab;
-        zwischen += g.n * g.pr; rabatt += rab; kistenGes += voll; if (g.ks > 0) flGes += g.n; else stGes += g.n;
+        row.arts[g.a].k += dk; row.arts[g.a].f = r2(row.arts[g.a].f + rest); row.arts[g.a].n = r2(row.arts[g.a].n + g.n); row.arts[g.a].b += Math.round(g.n * g.pr) - rab;
+        if (!mArt[g.a]) mArt[g.a] = { n: 0, k: 0, f: 0, b: 0 }; mArt[g.a].b += Math.round(g.n * g.pr) - rab;
+        row.rabatt += rab; row.betrag += Math.round(g.n * g.pr) - rab;
+        zwischen += Math.round(g.n * g.pr); rabatt += rab; kistenGes += voll; if (g.ks > 0) flGes += g.n; else { stGes = r2(stGes + g.n); var eh0 = (artInfo[g.a] && artInfo[g.a].eh) || 'Stück'; stEh[eh0] = r2((stEh[eh0] || 0) + g.n); }
         if (rab > 0) { nRab += voll; if (g.rt === 'pct') pctSet[g.rv] = 1; else nurPct = false; }
         var pk = g.a + '|' + g.pr + '|' + g.ks;
         if (!pos[pk]) { pos[pk] = { a: g.a, pr: g.pr, ks: g.ks, k: 0, f: 0, n: 0 }; posOrder.push(pk); }
-        pos[pk].k += voll; pos[pk].n += g.n;
+        pos[pk].k += voll; pos[pk].n = r2(pos[pk].n + g.n);
       });
       return row;
     }).filter(function (r) { return Object.keys(r.arts).length > 0; });
@@ -572,27 +577,27 @@ var Core = (function () {
       });
     } else rows.sort(function (a, b) { return a.z < b.z ? -1 : a.z > b.z ? 1 : 0; });
 
-    posOrder.forEach(function (pk) { var q = pos[pk]; q.f = q.n - q.k * q.ks; var m = mArt[q.a]; m.n += q.n; m.k += q.k; m.f += q.f; });
+    posOrder.forEach(function (pk) { var q = pos[pk]; q.f = r2(q.n - q.k * q.ks); var m = mArt[q.a]; m.n = r2(m.n + q.n); m.k += q.k; m.f = r2(m.f + q.f); });
     var positionen = [];
     arts.forEach(function (ai) {
       posOrder.forEach(function (pk) {
         var p = pos[pk]; if (p.a !== ai.a) return;
         if (p.k) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: 'kiste', ks: p.ks, menge: p.k, einzel: p.pr * p.ks, betrag: p.k * p.pr * p.ks });
-        if (p.f) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: p.ks > 0 ? 'flasche' : 'stueck', eh: ai.eh, ks: p.ks, menge: p.f, einzel: p.pr, betrag: p.f * p.pr });
+        if (p.f) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: p.ks > 0 ? 'flasche' : 'stueck', eh: ai.eh, ks: p.ks, menge: p.f, einzel: p.pr, betrag: Math.round(p.f * p.pr) });
       });
     });
     var pcts = Object.keys(pctSet);
     return {
       dept: dept, monat: monat, person: person, arts: arts, rows: rows, positionen: positionen, monatArt: mArt,
       zwischen: zwischen, rabatt: rabatt, nRab: nRab, rabPct: (nurPct && pcts.length === 1) ? Number(pcts[0]) : null,
-      summe: zwischen - rabatt, kisten: kistenGes, flaschen: flGes, stueck: stGes, leer: rows.length === 0
+      summe: zwischen - rabatt, kisten: kistenGes, flaschen: flGes, stueck: stGes, einheiten: stEh, leer: rows.length === 0
     };
   }
 
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 19;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 20;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -855,7 +860,7 @@ var Core = (function () {
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
       if (bb.leer && !(me.r.admin || me.r.abr)) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
-      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
+      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: menge(i.f, str(i.eh, 14) || 'Stück'), eh: str(i.eh, 14) || 'Stück' } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: r2(zahl(i && i.f, 0, 9999.99)) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function darfEntwurf(x) { return me.r.admin || me.r.abr || x.byId === me.id; }
@@ -986,5 +991,5 @@ var Core = (function () {
     return { ok: false, error: 'Unbekannte Anfrage.' };
   }
 
-  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, xId: xId, istTag: istTag, istMonat: istMonat, finde: finde };
+  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, xId: xId, EINHEITEN: EINHEITEN, dez: dez, r2: r2, istTag: istTag, istMonat: istMonat, finde: finde };
 })();

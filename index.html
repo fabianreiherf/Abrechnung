@@ -544,6 +544,10 @@ a.btn { text-decoration: none; }
 .pm { flex: none; width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.08); color: inherit; font-size: 20px; font-weight: 700; }
 .xz.neg .pm { color: #ff6b6b; border-color: #ff6b6b; }
 .xr { grid-template-columns: 1.6fr 1fr auto auto; }.frof { margin: 0 0 10px; width: 100%; }
+.xr { grid-template-columns: 1.5fr 1fr 1.2fr; }
+.xr .xs { grid-column: 1 / 3; text-align: left; }
+.xr .mini { justify-self: end; }
+.xz select, #ehSel { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.05); color: inherit; padding: 0 8px; font: inherit; font-size: 16px; }
 
 </style>
 </head>
@@ -994,6 +998,11 @@ var Core = (function () {
   function str(x, max) { return String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max || 80); }
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
+  /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
+  var EINHEITEN = ['Stück', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
+  function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
+  function r2(n) { return Math.round(n * 100) / 100; }
   function cent(euro) { return Math.round(Number(euro) * 100); }
   function istTag(z) { return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(z); }
   function istMonat(z) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(z); }
@@ -1101,16 +1110,16 @@ var Core = (function () {
   /* Eigener Artikel (einmalig, nur auf dieser Rechnung): Name, Preis in Cent (auch negativ), Anzahl */
   function xId(n) { return 'x:' + (String(n).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sonst'); }
   function xPosten(x) {
-    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), f = ganz(x.f, 9999);
-    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || f < 1) return null;
-    return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück', x: 1 };
+    var n = str(x.n, 40), pr = Math.round(Number(x.pr)), eh = str(x.eh, 14) || 'Stück', f = menge(x.f, eh);
+    if (!n || !isFinite(pr) || !pr || Math.abs(pr) > 1000000 || !(f > 0)) return null;
+    return { a: xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: eh, x: 1 };
   }
   function posten(cfg, liste, nurStueck) {
     var items = [];
     (Array.isArray(liste) ? liste : []).forEach(function (x) {
       if (x && x.x) { var xp = xPosten(x); if (xp) items.push(xp); return; }
       var art = finde(cfg.arts, x && x.a); if (!art) return;
-      var st = art.typ === 'stueck', k = (nurStueck || st) ? 0 : ganz(x.k, 999), f = ganz(x.f, 9999);
+      var st = art.typ === 'stueck', k = (nurStueck || st) ? 0 : ganz(x.k, 999), f = st ? menge(x.f, art.einheit) : ganz(x.f, 9999);
       if (!k && !f) return;
       var item = { a: art.id, n: art.name, pr: cent(art.preis), ks: st ? 0 : Math.max(1, ganz(art.kiste, 999)), rt: st ? 'none' : (art.rt || 'none'), rv: st ? 0 : (Number(art.rv) || 0), k: k, f: f };
       if (st) item.eh = art.einheit || 'Stück';   /* normaler Artikel: nur Preis je Stück, keine Kiste */
@@ -1144,7 +1153,7 @@ var Core = (function () {
       (e.it || []).forEach(function (it) {
         var sig = [it.a, it.pr, it.ks, it.rt, it.rv, e.rab ? 1 : 0].join('|');
         if (!u.grp[sig]) u.grp[sig] = { a: it.a, pr: it.pr, ks: it.ks, rt: it.rt, rv: it.rv, rab: !!e.rab, n: 0 };
-        u.grp[sig].n += (it.k || 0) * it.ks + (it.f || 0);
+        u.grp[sig].n = r2(u.grp[sig].n + (it.k || 0) * it.ks + (it.f || 0));
         if (!artInfo[it.a]) { artInfo[it.a] = { a: it.a }; artSeen.push(it.a); }
         var ai0 = artInfo[it.a]; ai0.name = it.n; ai0.pr = it.pr; ai0.ks = it.ks; ai0.st = !it.ks; ai0.eh = it.ks ? '' : (it.eh || 'Stück');
       });
@@ -1153,7 +1162,7 @@ var Core = (function () {
     cfg.arts.forEach(function (a) { if (artInfo[a.id]) { artInfo[a.id].sorten = a.sorten || ''; arts.push(artInfo[a.id]); } });
     artSeen.forEach(function (id) { if (arts.indexOf(artInfo[id]) < 0) arts.push(artInfo[id]); });
 
-    var pos = {}, posOrder = [], zwischen = 0, rabatt = 0, nRab = 0, pctSet = {}, nurPct = true, kistenGes = 0, flGes = 0, stGes = 0, cum = {}, mArt = {};
+    var stEh = {}, pos = {}, posOrder = [], zwischen = 0, rabatt = 0, nRab = 0, pctSet = {}, nurPct = true, kistenGes = 0, flGes = 0, stGes = 0, cum = {}, mArt = {};
     /* Bei Abteilungen pro Tag zählen die Flaschen über den ganzen Monat zusammen: 28 einzelne Flaschen an verschiedenen Tagen ergeben 1 Kiste + 4 Flaschen.
        Der Rabatt für eine volle Kiste fällt an dem Tag an, an dem sie voll wird. Dafür werden die Tage der Reihe nach durchgegangen. */
     if (!person) order.sort(function (a, b) { return units[a].z < units[b].z ? -1 : units[a].z > units[b].z ? 1 : 0; });
@@ -1165,14 +1174,14 @@ var Core = (function () {
         if (!person && g.ks > 0) { var c0 = cum[sig] || 0, c1 = c0 + g.n; cum[sig] = c1; voll = Math.floor(c1 / g.ks) - Math.floor(c0 / g.ks); }
         var jeKiste = g.rab ? kistenRabatt(g.pr, g.ks, g.rt, g.rv) : 0, rab = voll * jeKiste;
         if (!row.arts[g.a]) row.arts[g.a] = { k: 0, f: 0, n: 0, b: 0 };
-        row.arts[g.a].k += dk; row.arts[g.a].f += rest; row.arts[g.a].n += g.n; row.arts[g.a].b += g.n * g.pr - rab;
-        if (!mArt[g.a]) mArt[g.a] = { n: 0, k: 0, f: 0, b: 0 }; mArt[g.a].b += g.n * g.pr - rab;
-        row.rabatt += rab; row.betrag += g.n * g.pr - rab;
-        zwischen += g.n * g.pr; rabatt += rab; kistenGes += voll; if (g.ks > 0) flGes += g.n; else stGes += g.n;
+        row.arts[g.a].k += dk; row.arts[g.a].f = r2(row.arts[g.a].f + rest); row.arts[g.a].n = r2(row.arts[g.a].n + g.n); row.arts[g.a].b += Math.round(g.n * g.pr) - rab;
+        if (!mArt[g.a]) mArt[g.a] = { n: 0, k: 0, f: 0, b: 0 }; mArt[g.a].b += Math.round(g.n * g.pr) - rab;
+        row.rabatt += rab; row.betrag += Math.round(g.n * g.pr) - rab;
+        zwischen += Math.round(g.n * g.pr); rabatt += rab; kistenGes += voll; if (g.ks > 0) flGes += g.n; else { stGes = r2(stGes + g.n); var eh0 = (artInfo[g.a] && artInfo[g.a].eh) || 'Stück'; stEh[eh0] = r2((stEh[eh0] || 0) + g.n); }
         if (rab > 0) { nRab += voll; if (g.rt === 'pct') pctSet[g.rv] = 1; else nurPct = false; }
         var pk = g.a + '|' + g.pr + '|' + g.ks;
         if (!pos[pk]) { pos[pk] = { a: g.a, pr: g.pr, ks: g.ks, k: 0, f: 0, n: 0 }; posOrder.push(pk); }
-        pos[pk].k += voll; pos[pk].n += g.n;
+        pos[pk].k += voll; pos[pk].n = r2(pos[pk].n + g.n);
       });
       return row;
     }).filter(function (r) { return Object.keys(r.arts).length > 0; });
@@ -1187,27 +1196,27 @@ var Core = (function () {
       });
     } else rows.sort(function (a, b) { return a.z < b.z ? -1 : a.z > b.z ? 1 : 0; });
 
-    posOrder.forEach(function (pk) { var q = pos[pk]; q.f = q.n - q.k * q.ks; var m = mArt[q.a]; m.n += q.n; m.k += q.k; m.f += q.f; });
+    posOrder.forEach(function (pk) { var q = pos[pk]; q.f = r2(q.n - q.k * q.ks); var m = mArt[q.a]; m.n = r2(m.n + q.n); m.k += q.k; m.f = r2(m.f + q.f); });
     var positionen = [];
     arts.forEach(function (ai) {
       posOrder.forEach(function (pk) {
         var p = pos[pk]; if (p.a !== ai.a) return;
         if (p.k) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: 'kiste', ks: p.ks, menge: p.k, einzel: p.pr * p.ks, betrag: p.k * p.pr * p.ks });
-        if (p.f) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: p.ks > 0 ? 'flasche' : 'stueck', eh: ai.eh, ks: p.ks, menge: p.f, einzel: p.pr, betrag: p.f * p.pr });
+        if (p.f) positionen.push({ a: p.a, name: ai.name, sorten: ai.sorten || '', typ: p.ks > 0 ? 'flasche' : 'stueck', eh: ai.eh, ks: p.ks, menge: p.f, einzel: p.pr, betrag: Math.round(p.f * p.pr) });
       });
     });
     var pcts = Object.keys(pctSet);
     return {
       dept: dept, monat: monat, person: person, arts: arts, rows: rows, positionen: positionen, monatArt: mArt,
       zwischen: zwischen, rabatt: rabatt, nRab: nRab, rabPct: (nurPct && pcts.length === 1) ? Number(pcts[0]) : null,
-      summe: zwischen - rabatt, kisten: kistenGes, flaschen: flGes, stueck: stGes, leer: rows.length === 0
+      summe: zwischen - rabatt, kisten: kistenGes, flaschen: flGes, stueck: stGes, einheiten: stEh, leer: rows.length === 0
     };
   }
 
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 19;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 20;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -1470,7 +1479,7 @@ var Core = (function () {
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
       if (bb.leer && !(me.r.admin || me.r.abr)) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
-      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
+      return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: menge(i.f, str(i.eh, 14) || 'Stück'), eh: str(i.eh, 14) || 'Stück' } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: r2(zahl(i && i.f, 0, 9999.99)) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
     function darfEntwurf(x) { return me.r.admin || me.r.abr || x.byId === me.id; }
@@ -1601,7 +1610,7 @@ var Core = (function () {
     return { ok: false, error: 'Unbekannte Anfrage.' };
   }
 
-  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, xId: xId, istTag: istTag, istMonat: istMonat, finde: finde };
+  return { APP: APP, VERSION: VERSION, nachSort: nachSort, sha256: sha256, posten: posten, freiBeleg: freiBeleg, standard: standard, handle: handle, rechne: rechne, kistenRabatt: kistenRabatt, darfEin: darfEin, darfIrgendEin: darfIrgendEin, mailsVon: mailsVon, cent: cent, xId: xId, EINHEITEN: EINHEITEN, dez: dez, r2: r2, istTag: istTag, istMonat: istMonat, finde: finde };
 })();
 
 </script>
@@ -2060,10 +2069,21 @@ var Core = (function () {
     if (a.typ === 'stueck') return 'ding';
     return 'sonst' + (i % 3 + 1);
   }
-  function zaehler(ctx, art, fld, wert, label) {
-    return '<div class="step gr' + (wert ? ' an' : '') + '" data-ctx="' + ctx + '" data-art="' + esc(art) + '" data-fld="' + fld + '">' +
+  /* Zahl mit Komma, höchstens zwei Stellen (12,5), für Mengen in Liter und kg */
+  function zf(n) { return String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ','); }
+  function zn(s) { return Number(String(s == null ? '' : s).replace(',', '.')) || 0; }
+  function ehKurz(eh) { return eh && eh !== 'Stück' ? eh : ''; }
+  /* Einheit wählen: Liste, dazu „Andere“ mit Freitext. Der Wert steht im Feld data-f="einheit". */
+  function ehWahl(cur) {
+    var inl = Core.EINHEITEN.indexOf(cur) >= 0;
+    return '<label class="feld"><span>Einheit</span><select data-in="ehSel" id="ehSel">' + Core.EINHEITEN.map(function (e) { return '<option' + (inl && e === cur ? ' selected' : '') + '>' + e + '</option>'; }).join('') + '<option value="_andere"' + (inl ? '' : ' selected') + '>Andere …</option></select></label>' +
+      '<label class="feld" id="ehAnd"' + (inl ? ' hidden' : '') + '><span>Eigene Einheit</span><input data-f="einheit" data-in="artRechnen" value="' + esc(cur) + '" maxlength="14" autocomplete="off" placeholder="z. B. Flasche 0,7 l"></label>' +
+      '<p class="hint" id="ehHinweis">' + (Core.dez(cur) ? 'Mengen dürfen Dezimalstellen haben, zum Beispiel 12,5.' : 'Es wird in ganzen Zahlen gezählt.') + '</p>';
+  }
+  function zaehler(ctx, art, fld, wert, label, dz) {
+    return '<div class="step gr' + (wert ? ' an' : '') + '" data-ctx="' + ctx + '" data-art="' + esc(art) + '" data-fld="' + fld + '"' + (dz ? ' data-dez="1"' : '') + '>' +
       '<button type="button" class="m" data-act="minus" aria-label="' + label + ' weniger">' + I.mi + '</button>' +
-      '<input type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="9999" value="' + (wert || 0) + '" data-in="menge" aria-label="' + label + '">' +
+      (dz ? '<input type="text" inputmode="decimal" autocomplete="off" value="' + zf(wert || 0) + '" data-in="menge" aria-label="' + label + '">' : '<input type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="9999" value="' + (wert || 0) + '" data-in="menge" aria-label="' + label + '">') +
       '<button type="button" class="p" data-act="plus" aria-label="' + label + ' mehr">' + I.pl + '</button></div>';
   }
   function artKarte(ctx, a, i, q, mitKisten, mitRabatt) {
@@ -2073,16 +2093,20 @@ var Core = (function () {
       '<div class="gk-kopf"><span class="gk-ic" aria-hidden="true"><svg viewBox="0 0 24 24">' + (SYMBOL[sorte] || SYMBOL.bier) + '</svg></span>' +
       '<div class="gk-t"><h2>' + esc(a.name) + '</h2>' + (a.sorten ? '<p>' + esc(a.sorten) + '</p>' : '') + '</div>' +
       '<span class="gk-sum num" data-sum="' + esc(a.id) + '" hidden></span></div>' +
-      '<div class="gk-zeile"><div class="gk-l"><b>' + (st ? 'Anzahl' : 'Flaschen') + '</b><small class="num">je ' + eur(pr) + eh + '</small></div>' + zaehler(ctx, a.id, 'f', q.f, (st ? 'Anzahl ' : 'Flaschen ') + a.name) + '</div>' +
+      '<div class="gk-zeile"><div class="gk-l"><b>' + (st ? (ehKurz(a.einheit) ? esc(a.einheit) : 'Anzahl') : 'Flaschen') + '</b><small class="num">je ' + eur(pr) + eh + '</small></div>' + zaehler(ctx, a.id, 'f', q.f, (st ? 'Anzahl ' : 'Flaschen ') + a.name, st && Core.dez(a.einheit)) + '</div>' +
       (mitKisten && !st ? '<div class="gk-zeile"><div class="gk-l"><b>Kisten <span>à ' + a.kiste + '</span></b><small class="num">' + (rab > 0 ? '<b>' + eur(voll - rab) + '</b> <s>' + eur(voll) + '</s>' : 'je ' + eur(voll)) + '</small></div>' + zaehler(ctx, a.id, 'k', q.k, 'Kisten ' + a.name) + '</div>' : '') +
       '<div class="zus" data-zus="' + esc(a.id) + '" hidden></div></section>';
   }
   function mengenText(items) {
-    var k = 0, f = 0, st = 0; items.forEach(function (i) { k += i.k || 0; if (i.ks) f += i.f || 0; else st += i.f || 0; });
+    var k = 0, f = 0, st = {}; items.forEach(function (i) { k += i.k || 0; if (i.ks) f += i.f || 0; else { var e = i.eh || 'Stück'; st[e] = Core.r2((st[e] || 0) + (i.f || 0)); } });
     return teileText(k, f, st);
   }
+  /* st: Zahl (Stück) oder Aufstellung je Einheit, z. B. { Liter: 30, Stück: 2 } */
   function teileText(k, f, st) {
-    var t = []; if (k) t.push(mehrzahl(k, 'Kiste', 'Kisten')); if (f) t.push(mehrzahl(f, 'Flasche', 'Flaschen')); if (st) t.push(st + ' Stück'); return t.join(' + ');
+    var t = []; if (k) t.push(mehrzahl(k, 'Kiste', 'Kisten')); if (f) t.push(mehrzahl(f, 'Flasche', 'Flaschen'));
+    if (st && typeof st === 'object') Object.keys(st).forEach(function (e) { if (st[e]) t.push(zf(st[e]) + ' ' + e); });
+    else if (st) t.push(zf(st) + ' Stück');
+    return t.join(' + ');
   }
   function gkStand(wurzel, a, q, betrag, live) {
     var karte = $('[data-gk="' + CSS.escape(a.id) + '"]', wurzel); if (!karte) return;
@@ -2102,29 +2126,30 @@ var Core = (function () {
       out.push(it);
     });
     (q._x || []).forEach(function (x) {
-      var n = String(x.n || '').trim().slice(0, 40), pr = xCent(x.p), f = Math.min(9999, Math.round(Number(x.f) || 0));
-      if (n && pr && f >= 1) out.push({ x: 1, a: Core.xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: 'Stück' });
+      var n = String(x.n || '').trim().slice(0, 40), pr = xCent(x.p), eh = x.eh || 'Stück', f = Math.min(9999, Core.dez(eh) ? Math.round(zn(x.f) * 100) / 100 : Math.round(zn(x.f)));
+      if (n && pr && f > 0) out.push({ x: 1, a: Core.xId(n), n: n, pr: pr, ks: 0, rt: 'none', rv: 0, k: 0, f: f, eh: eh });
     });
     return out;
   }
   /* ---- Eigener Artikel: Name, Preis und Anzahl nur für diesen Eintrag ---- */
   function xCent(p) { var v = parseFloat(String(p == null ? '' : p).replace(/[\s€]/g, '').replace(',', '.')); if (!isFinite(v)) return 0; v = Math.round(v * 100); return Math.abs(v) > 1000000 ? 0 : v; }
   function xQ(ctx) { return ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : S.pq; }
-  function xListe(q) { if (!q._x || !q._x.length) q._x = [{ n: '', p: '', f: '' }]; return q._x; }
+  function xListe(q) { if (!q._x || !q._x.length) q._x = [{ n: '', p: '', f: '', eh: 'Stück' }]; return q._x; }
   function xUpd(ctx, live) { if (ctx === 'd') sumUpd(live); else if (ctx === 'f') frUpd(live); else if (ctx === 'e') eUpd(live); else pSumUpd(live); }
   function xLaden(q, items) {
-    (items || []).forEach(function (it) { if (it.x) (q._x = q._x || []).push({ n: it.n, p: (it.pr / 100).toFixed(2).replace('.', ','), f: String(it.f) }); });
+    (items || []).forEach(function (it) { if (it.x) (q._x = q._x || []).push({ n: it.n, p: (it.pr / 100).toFixed(2).replace('.', ','), f: zf(it.f), eh: it.eh || 'Stück' }); });
   }
   function xAnzeige(z, l) {
-    var pr = xCent(l.p), f = Math.round(Number(l.f) || 0), n = String(l.n || '').trim(), s = $('.xs', z), w = $('.xw', z);
+    var pr = xCent(l.p), f = zn(l.f), n = String(l.n || '').trim(), s = $('.xs', z), w = $('.xw', z);
     z.classList.toggle('neg', pr < 0);
-    s.textContent = pr && f > 0 ? eur(pr * f) : '';
+    s.textContent = pr && f > 0 ? eur(Math.round(pr * f)) : '';
     w.textContent = f > 0 && (!n || !pr) ? (!n ? 'Es fehlt noch der Name.' : 'Es fehlt noch der Preis.') : (String(l.p || '').trim() && !pr ? 'Der Preis muss eine Zahl bis 10.000 sein, z. B. 12,50 oder -5.' : '');
   }
   function xZeile(ctx, l, i, mitWeg) {
     return '<div class="xz" data-xc="' + ctx + '" data-xi="' + i + '"><input class="xn" data-xf="n" maxlength="40" autocomplete="off" placeholder="Name, z. B. Sektempfang" aria-label="Name" value="' + esc(l.n || '') + '">' +
-      '<div class="xr"><label><span>Preis in €</span><span class="pw"><button class="pm" type="button" data-act="xVz" data-ctx="' + ctx + '" data-i="' + i + '" aria-label="Plus oder Minus umschalten">±</button><input data-xf="p" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Einzelpreis in Euro" value="' + esc(l.p || '') + '"></span></label>' +
-      '<label><span>Anzahl</span><input data-xf="f" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Anzahl" value="' + esc(l.f || '') + '"></label>' +
+      '<div class="xr"><label><span>Preis in €' + (ehKurz(l.eh) ? ' je ' + esc(l.eh) : '') + '</span><span class="pw"><button class="pm" type="button" data-act="xVz" data-ctx="' + ctx + '" data-i="' + i + '" aria-label="Plus oder Minus umschalten">±</button><input data-xf="p" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Einzelpreis in Euro" value="' + esc(l.p || '') + '"></span></label>' +
+      '<label><span>Menge</span><input data-xf="f" inputmode="' + (Core.dez(l.eh) ? 'decimal' : 'numeric') + '" autocomplete="off" placeholder="0" aria-label="Menge" value="' + esc(l.f || '') + '"></label>' +
+      '<label><span>Einheit</span><select data-xf="eh" aria-label="Einheit">' + Core.EINHEITEN.map(function (e) { return '<option' + (e === (l.eh || 'Stück') ? ' selected' : '') + '>' + e + '</option>'; }).join('') + '</select></label>' +
       '<b class="xs num"></b>' + (mitWeg ? '<button class="mini" type="button" data-act="xWeg" data-ctx="' + ctx + '" data-i="' + i + '" aria-label="Zeile entfernen">' + I.weg + '</button>' : '') + '</div><small class="xw"></small></div>';
   }
   function xKarte(ctx) {
@@ -2207,7 +2232,7 @@ var Core = (function () {
     S.cfg.arts.forEach(function (a) { var x = row.arts[a.id]; gkStand($('#sheet'), a, S.eq[a.id] || {}, x ? x.b : 0, live); });
   }
   function inhalt(e) {
-    return (e.it || []).map(function (it) { if (!it.ks) return it.f + ' × ' + it.n; var t = []; if (it.k) t.push(it.k + ' Ki.'); if (it.f) t.push(it.f + ' Fl.'); return t.join(' + ') + ' ' + kurz(it.n); }).join(', ');
+    return (e.it || []).map(function (it) { if (!it.ks) return ehKurz(it.eh) ? zf(it.f) + ' ' + it.eh + ' ' + it.n : zf(it.f) + ' × ' + it.n; var t = []; if (it.k) t.push(it.k + ' Ki.'); if (it.f) t.push(it.f + ' Fl.'); return t.join(' + ') + ' ' + kurz(it.n); }).join(', ');
   }
   /* Summe und Kisten-Hinweise live aktualisieren, ohne die Eingabefelder neu zu bauen */
   function zaehl(el, c, live) {
@@ -2312,7 +2337,7 @@ var Core = (function () {
     h += '<div class="total"><span>Alle Abteilungen</span><b class="num">' + eur(ges) + '</b></div>' + (offen ? '<button class="btn weiss voll" data-act="alleSenden" data-busy>Alle Abrechnungen senden</button>' : '') + '</section><div class="abrs">';
     list.forEach(function (x) {
       var st = versandStatus(x, m), b = x.b;
-      var det = b.leer ? '' : (b.person ? mehrzahl(b.rows.length, 'Person', 'Personen') : mehrzahl(b.rows.length, 'Tag', 'Tage')) + ' · ' + teileText(b.person ? 0 : b.kisten, b.flaschen - (b.person ? 0 : kistenFlaschen(b)), b.stueck);
+      var det = b.leer ? '' : (b.person ? mehrzahl(b.rows.length, 'Person', 'Personen') : mehrzahl(b.rows.length, 'Tag', 'Tage')) + ' · ' + teileText(b.person ? 0 : b.kisten, b.flaschen - (b.person ? 0 : kistenFlaschen(b)), b.einheiten);
       h += '<section class="card abr"><div class="oben"><b>' + esc(x.d.name) + '</b><span class="amt num">' + eur(b.summe) + '</span></div>' +
         (det ? '<div class="sub">' + esc(det) + '</div>' : '') + '<div><span class="stat ' + st.cls + '">' + esc(st.txt) + '</span></div>' +
         (b.leer ? '' : '<div class="reihe"><button class="btn hell klein" data-act="ansehen" data-id="' + esc(x.d.id) + '">Ansehen</button><button class="btn klein" data-act="senden" data-id="' + esc(x.d.id) + '" data-busy>' + (st.s ? 'Erneut senden' : 'Senden') + '</button>' + (st.s ? '<button class="btn hell klein" data-act="wiederOffen" data-id="' + esc(x.d.id) + '" data-busy>Wieder offen</button>' : '') + '</div>') + '</section>';
@@ -2322,7 +2347,7 @@ var Core = (function () {
   function kistenFlaschen(b) { var n = 0; b.positionen.forEach(function (p) { if (p.typ === 'kiste') n += p.menge * p.ks; }); return n; }
   function bill(id, m) { return Core.rechne(S.cfg, S.ent[m] || [], id, m); }
   function rabattText(b) { return 'Kistenrabatt ' + (b.rabPct != null ? zahlDe(b.rabPct, b.rabPct % 1 ? 1 : 0) + ' % ' : '') + 'auf ' + mehrzahl(b.nRab, 'Kiste', 'Kisten'); }
-  function zeileText(b, r) { return b.arts.filter(function (a) { return r.arts[a.a]; }).map(function (a) { var x = r.arts[a.a], t = []; if (a.st) return x.f + ' × ' + a.name; if (x.k) t.push(x.k + ' Ki.'); if (x.f) t.push(x.f + ' Fl.'); return t.join(' + ') + ' ' + kurz(a.name); }).join(', '); }
+  function zeileText(b, r) { return b.arts.filter(function (a) { return r.arts[a.a]; }).map(function (a) { var x = r.arts[a.a], t = []; if (a.st) return ehKurz(a.eh) ? zf(x.f) + ' ' + a.eh + ' ' + a.name : zf(x.f) + ' × ' + a.name; if (x.k) t.push(x.k + ' Ki.'); if (x.f) t.push(x.f + ' Fl.'); return t.join(' + ') + ' ' + kurz(a.name); }).join(', '); }
   function sheetBeleg(titel, hint, b, knoepfe) {
     sheet(esc(titel), '<p class="hint">' + hint + '</p>' +
       '<div class="blaetter" id="blaetter" tabindex="0" aria-label="Abrechnung als PDF, so wie sie verschickt wird"></div><p class="hint mitte" id="zoomHint">Tippe auf die Seite zum Vergrößern.</p>' +
@@ -2480,9 +2505,9 @@ var Core = (function () {
       var mitRab = b.rabatt > 0, n = b.arts.length || 1, alsText = n > 6, wBetrag = 27, wRab = mitRab ? 22 : 0, wName = alsText ? 44 : (n > 4 ? 40 : 46), wArt = (B - wName - wBetrag - wRab) / n;
       var klein = wArt < 20, gr = klein ? 9.5 : 10.5, kopfH = 1, wText = B - wName - wBetrag - wRab - 3;
       f('bold', klein ? 7 : 8.5, MUT);
-      var titel = alsText ? [] : b.arts.map(function (a) { return klein ? [passt(kurz(a.name), wArt - 2)] : umbruch(a.name, wArt - 5).slice(0, 2); });
+      var titel = alsText ? [] : b.arts.map(function (a) { var nm = a.name + (a.st && ehKurz(a.eh) ? ' (' + a.eh + ')' : ''); return klein ? [passt(kurz(nm), wArt - 2)] : umbruch(nm, wArt - 5).slice(0, 2); });
       titel.forEach(function (x) { kopfH = Math.max(kopfH, x.length); });
-      var personText = function (r) { return b.arts.filter(function (a) { return r.arts[a.a]; }).map(function (a) { return r.arts[a.a].n + ' ' + a.name; }).join(', '); };
+      var personText = function (r) { return b.arts.filter(function (a) { return r.arts[a.a]; }).map(function (a) { return zf(r.arts[a.a].n) + ' ' + a.name; }).join(', '); };
       var pKopf = function () {
         var hh = alsText ? 7.5 : kopfH * 3.6 + 3.6 + 3;
         f('bold', klein ? 7 : 8.5, MUT);
@@ -2501,7 +2526,7 @@ var Core = (function () {
         platz(hh, pKopf);
         f('normal', gr, FG); t(passt(r.name, wName - 3), L + 1.5, y + 5.4);
         if (alsText) { f('normal', 9.5, FG); zeilenText(zeilen, L + wName + 1.5, y + 5.4, 4.2); f('normal', gr, FG); }
-        else b.arts.forEach(function (a, i) { var x = r.arts[a.a]; t(x ? String(x.n) : '–', L + wName + (i + 1) * wArt - 1.5, y + 5.4, 'right'); });
+        else b.arts.forEach(function (a, i) { var x = r.arts[a.a]; t(x ? zf(x.n) : '–', L + wName + (i + 1) * wArt - 1.5, y + 5.4, 'right'); });
         if (mitRab) t(r.rabatt ? '–' + eur(r.rabatt) : '–', R - wBetrag - 1.5, y + 5.4, 'right');
         f('bold', gr, FG); t(eur(r.betrag), R - 1.5, y + 5.4, 'right');
         vmDraw(vz, y + hh - ex + 3.4);
@@ -2510,8 +2535,8 @@ var Core = (function () {
       platz(18, pKopf);
       linie(L, y, R, 0.4, BLAU);
       f('bold', klein ? 9.5 : 11, FG); t('Gesamt', L + 1.5, y + 6);
-      if (alsText) t(teileText(0, b.flaschen, b.stueck), L + wName + 1.5, y + 6);
-      else b.arts.forEach(function (a, i) { var su = 0; b.rows.forEach(function (r) { if (r.arts[a.a]) su += r.arts[a.a].n; }); t(String(su), L + wName + (i + 1) * wArt - 1.5, y + 6, 'right'); });
+      if (alsText) t(teileText(0, b.flaschen, b.einheiten), L + wName + 1.5, y + 6);
+      else b.arts.forEach(function (a, i) { var su = 0; b.rows.forEach(function (r) { if (r.arts[a.a]) su += r.arts[a.a].n; }); t(zf(su), L + wName + (i + 1) * wArt - 1.5, y + 6, 'right'); });
       if (mitRab) t('–' + eur(b.rabatt), R - wBetrag - 1.5, y + 6, 'right');
       t(eur(b.summe), R - 1.5, y + 6, 'right');
       y += 12;
@@ -2524,8 +2549,9 @@ var Core = (function () {
       h2('Zusammenfassung'); y -= 2; sKopf();
       b.positionen.forEach(function (p) {
         var hh = p.sorten ? 11 : 8; platz(hh, sKopf);
-        f('normal', 10.5, FG); t(passt(p.name + (p.typ === 'kiste' ? ', Kiste (' + p.ks + ' Flaschen)' : p.typ === 'stueck' ? (p.eh && p.eh !== 'Stück' ? ', ' + p.eh : '') : ', Flasche'), 105), L + 1.5, y + 5);
-        t(String(p.menge), 142, y + 5, 'right'); t(eur(p.einzel), 167, y + 5, 'right'); t(eur(p.betrag), R - 1.5, y + 5, 'right');
+        var mT = p.typ === 'stueck' ? zf(p.menge) + ' ' + (p.eh || 'Stück') : zf(p.menge), nB = 98 - Math.max(0, mT.length - 9) * 1.9;
+        f('normal', 10.5, FG); t(passt(p.name + (p.typ === 'kiste' ? ', Kiste (' + p.ks + ' Flaschen)' : p.typ === 'stueck' ? '' : ', Flasche'), nB), L + 1.5, y + 5);
+        t(mT, 135, y + 5, 'right'); t(eur(p.einzel) + (p.typ === 'stueck' && ehKurz(p.eh) ? ' / ' + ({ Liter: 'l', Kilogramm: 'kg', Gramm: 'g', Meter: 'm' }[p.eh] || p.eh.slice(0, 6)) : ''), 167, y + 5, 'right'); t(eur(p.betrag), R - 1.5, y + 5, 'right');
         if (p.sorten) { f('normal', 8.5, MUT); t(passt(p.sorten, 105), L + 1.5, y + 9); }
         y += hh; linie(L, y, R, 0.2, LIN);
       });
@@ -2561,7 +2587,7 @@ var Core = (function () {
           if (text) zeilenText(zeilen, L + wD + 1.5, y + 4.5, 4);
           else b.arts.forEach(function (a, i) {
             var x0 = L + wD + i * 2 * wA, x = r.arts[a.a] || {};
-            if (!a.st) t(x.k ? String(x.k) : '–', x0 + wA - 1.2, y + 4.5, 'right'); t(x.f ? String(x.f) : '–', x0 + 2 * wA - 1.2, y + 4.5, 'right');
+            if (!a.st) t(x.k ? String(x.k) : '–', x0 + wA - 1.2, y + 4.5, 'right'); t(x.f ? zf(x.f) : '–', x0 + 2 * wA - 1.2, y + 4.5, 'right');
             g.strich(x0 + 2 * wA, y, x0 + 2 * wA, y + hh - ex, 0.2, LIN);
           });
           t(r.rabatt ? '–' + eur(r.rabatt) : '–', R - wV - wBt - 1.2, y + 4.5, 'right');
@@ -2588,7 +2614,7 @@ var Core = (function () {
     return S.fr;
   }
   function frSichern() { var f = fr(); if (!f.name.trim() && !f.an.trim() && !frItems().length) LS.del('frei'); else LS.set('frei', { wo: wo(), fr: f }); }
-  function frItems() { return draftItems(fr().q).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f } : { a: i.a, k: i.k, f: i.f }; }); }
+  function frItems() { return draftItems(fr().q).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f, eh: i.eh } : { a: i.a, k: i.k, f: i.f }; }); }
   function frEntwurf() { var f = fr(); return (f.name.trim() || frItems().length) ? f : null; }
   function frBeleg() {
     var f = fr(), b = Core.freiBeleg(S.cfg, { name: f.name.trim() || 'Freie Abrechnung', z: f.z, rab: f.rab, it: frItems() });
@@ -2710,8 +2736,8 @@ var Core = (function () {
       list.forEach(function (e) { if (!seen[e.d]) { seen[e.d] = e.dn || e.d; order.push(e.d); } });
       order.forEach(function (did) {
         var b = Core.rechne(S.cfg, list, did, m); if (b.leer) return;
-        var D = byId[did]; if (!D) { D = byId[did] = { id: did, name: seen[did], summe: 0, zw: 0, rab: 0, fl: 0, st: 0, arts: {} }; ids.push(did); }
-        D.summe += b.summe; D.zw += b.zwischen; D.rab += b.rabatt; D.fl += b.flaschen; D.st += b.stueck;
+        var D = byId[did]; if (!D) { D = byId[did] = { id: did, name: seen[did], summe: 0, zw: 0, rab: 0, fl: 0, st: 0, eh: {}, arts: {} }; ids.push(did); }
+        D.summe += b.summe; D.zw += b.zwischen; D.rab += b.rabatt; D.fl += b.flaschen; D.st += b.stueck; Object.keys(b.einheiten || {}).forEach(function (e) { D.eh[e] = Core.r2((D.eh[e] || 0) + b.einheiten[e]); tot.eh[e] = Core.r2((tot.eh[e] || 0) + b.einheiten[e]); });
         tot.summe += b.summe; tot.zw += b.zwischen; tot.rab += b.rabatt; tot.fl += b.flaschen; tot.st += b.stueck; mon[m] = (mon[m] || 0) + b.summe;
         b.arts.forEach(function (ai) {
           var x = b.monatArt[ai.a]; if (!x) return;
@@ -2724,8 +2750,8 @@ var Core = (function () {
     return { von: von, bis: bis, monate: ms, depts: depts, arts: reihe(art), mon: mon, tot: tot, erstellt: { am: heute(), von: S.me.name } };
   }
   function statZeitraum(v, b) { return v === b ? monatText(v) : monatText(v) + ' bis ' + monatText(b); }
-  function statMenge(x) { return x.st ? x.n + ' ' + (x.eh && x.eh !== 'Stück' ? x.eh : 'Stück') : mehrzahl(x.n, 'Flasche', 'Flaschen'); }
-  function statSumme(o) { var t = []; if (o.fl) t.push(mehrzahl(o.fl, 'Flasche', 'Flaschen')); if (o.st) t.push(o.st + ' Stück'); return t.join(' · ') || 'nichts'; }
+  function statMenge(x) { return x.st ? zf(x.n) + ' ' + (x.eh && x.eh !== 'Stück' ? x.eh : 'Stück') : mehrzahl(x.n, 'Flasche', 'Flaschen'); }
+  function statSumme(o) { var t = []; if (o.fl) t.push(mehrzahl(o.fl, 'Flasche', 'Flaschen')); if (o.eh) Object.keys(o.eh).forEach(function (e) { if (o.eh[e]) t.push(zf(o.eh[e]) + ' ' + e); }); else if (o.st) t.push(zf(o.st) + ' Stück'); return t.join(' · ') || 'nichts'; }
   function vStat() {
     statStart(); var st = S.st, h = '', hm = heute().slice(0, 7), opt = [];
     for (var i = 0; i < 48; i++) opt.push(schiebeMonat(hm, -i));
@@ -2923,7 +2949,7 @@ var Core = (function () {
       '<label class="feld"><span id="sortenLabel"></span><input data-f="sorten" value="' + esc(a.sorten || '') + '" maxlength="120" autocomplete="off"></label>' +
       '<div class="zwei"><label class="feld"><span id="preisLabel"></span><input data-f="preis" data-in="artRechnen" value="' + euroFeld(a.preis) + '" inputmode="decimal"></label>' +
       '<label class="feld" id="kisteFeld"><span>Flaschen je Kiste</span><input data-f="kiste" data-in="artRechnen" value="' + (a.kiste || 24) + '" inputmode="numeric"></label>' +
-      '<label class="feld" id="ehFeld"><span>Einheit</span><input data-f="einheit" data-in="artRechnen" value="' + esc(a.einheit || 'Stück') + '" maxlength="14" placeholder="Stück" autocomplete="off"></label></div>' +
+      '<div id="ehFeld">' + ehWahl(a.einheit || 'Stück') + '</div></div>' +
       '<div class="feld" id="rabFeld"><span>Kistenrabatt</span><div class="seg">' + segBtn('rt', 'none', S.ed.rt, 'Keiner') + segBtn('rt', 'pct', S.ed.rt, 'Prozent') + segBtn('rt', 'abs', S.ed.rt, 'Abzug') + segBtn('rt', 'fix', S.ed.rt, 'Festpreis') + '</div></div>' +
       '<label class="feld" id="rvFeld"><span id="rvLabel"></span><input data-f="rv" data-in="artRechnen" value="' + (atyp === 'stueck' ? '10' : a.rt === 'pct' ? String(a.rv).replace('.', ',') : euroFeld(a.rv || 0)) + '" inputmode="decimal"></label>' +
       '<div class="msg ok" id="artInfo"></div>' +
@@ -3077,7 +3103,7 @@ var Core = (function () {
   /* ---------- Bedienung ---------- */
   function mengeSetzen(step, wert, still) {
     var ctx = step.getAttribute('data-ctx'), art = step.getAttribute('data-art'), fld = step.getAttribute('data-fld'), q = ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : S.pq;
-    wert = Math.max(0, Math.min(9999, Math.round(Number(wert) || 0)));
+    var dz = step.getAttribute('data-dez'); wert = Math.max(0, Math.min(9999, dz ? Math.round(zn(wert) * 100) / 100 : Math.round(zn(wert))));
     if (!q[art]) q[art] = {};
     q[art][fld] = wert;
     step.classList.toggle('an', wert > 0);
@@ -3085,7 +3111,7 @@ var Core = (function () {
     if (ctx === 'd') sumUpd(!still); else if (ctx === 'f') frUpd(!still); else if (ctx === 'e') eUpd(!still); else pSumUpd(!still);
     return wert;
   }
-  function schritt(b, n, still) { var st = b.parentNode, inp = $('input', st); inp.value = mengeSetzen(st, (Number(inp.value) || 0) + n, still); }
+  function schritt(b, n, still) { var st = b.parentNode, inp = $('input', st), w = mengeSetzen(st, zn(inp.value) + n, still); inp.value = st.getAttribute('data-dez') ? zf(w) : w; }
   var halt = null, haltLief = false;
   function haltStopp() { if (!halt) return; clearTimeout(halt.t); clearInterval(halt.i); haltLief = halt.lief; halt.b.classList.remove('haelt'); halt = null; }
   document.addEventListener('pointerdown', function (ev) {
@@ -3141,7 +3167,7 @@ var Core = (function () {
     },
     frPruef: function (b) {
       var e = Core.finde(entwuerfe(), b.getAttribute('data-id')); if (!e) return;
-      var items = (e.it || []).map(function (i) { if (i.x) return '<div class="row"><div class="mid"><b>' + esc(i.n) + '</b><small>' + eur(i.pr) + ' je Stück</small></div><span class="amt num">' + i.f + ' ×</span></div>'; var a = Core.finde(S.cfg.arts, i.a); return '<div class="row"><div class="mid"><b>' + esc(a ? a.name : i.a) + '</b></div><span class="amt num">' + ((i.k ? i.k + ' Kiste' + (i.k === 1 ? '' : 'n') : '') + (i.k && i.f ? ' + ' : '') + (i.f ? i.f + (a && a.typ === 'stueck' ? ' ' + (a.einheit || 'Stück') : ' Fl.') : '')) + '</span></div>'; }).join('');
+      var items = (e.it || []).map(function (i) { if (i.x) return '<div class="row"><div class="mid"><b>' + esc(i.n) + '</b><small>' + eur(i.pr) + ' je ' + esc(i.eh || 'Stück') + '</small></div><span class="amt num">' + zf(i.f) + (ehKurz(i.eh) ? ' ' + esc(i.eh) : ' ×') + '</span></div>'; var a = Core.finde(S.cfg.arts, i.a); return '<div class="row"><div class="mid"><b>' + esc(a ? a.name : i.a) + '</b></div><span class="amt num">' + ((i.k ? i.k + ' Kiste' + (i.k === 1 ? '' : 'n') : '') + (i.k && i.f ? ' + ' : '') + (i.f ? i.f + (a && a.typ === 'stueck' ? ' ' + (a.einheit || 'Stück') : ' Fl.') : '')) + '</span></div>'; }).join('');
       S.pruefId = e.id;
       sheet('Freie Abrechnung prüfen', '<p class="hint"><b>' + esc(e.name) + '</b> · von ' + esc(e.by) + ' · ' + esc(tagText(e.z)) + (e.rab === false ? ' · ohne Kistenrabatt' : '') + ' · <b>' + eur(e.summe || 0) + '</b>' + (e.status === 'zurueck' ? '<br>Schon zurückgegeben' + (e.grund ? ': ' + esc(e.grund) : '') : '') + '</p><div class="list">' + items + '</div>' +
         '<label class="feld"><span>Nur bei „Zurückgeben“: Grund (die Person sieht ihn)</span><input data-f="grund" maxlength="200" autocomplete="off" placeholder="z. B. Bitte Datum prüfen"></label>' +
@@ -3259,7 +3285,7 @@ var Core = (function () {
     plus: function (b) { if (haltLief) { haltLief = false; return; } schritt(b, 1); },
     minus: function (b) { if (haltLief) { haltLief = false; return; } schritt(b, -1); },
     buchen: function () {
-      var d = aktDept(), it = draftItems(S.draft).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f } : { a: i.a, k: i.k, f: i.f }; });
+      var d = aktDept(), it = draftItems(S.draft).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f, eh: i.eh } : { a: i.a, k: i.k, f: i.f }; });
       if (!it.length) return;
       var betrag = S.sumAkt, id = neueId();
       var e = { id: id, d: d.id, dn: d.name, z: S.tag, it: draftItems(S.draft), rab: !!d.rabatt, by: S.me.name, byId: S.me.id, at: new Date().toISOString() };
@@ -3270,7 +3296,7 @@ var Core = (function () {
       clearTimeout(A.heimT);
       A.heimT = setTimeout(function () { if (S.screen === 'dept' && S.dept === d.id && !$('#sheet') && !draftItems(S.draft).length) zurueck(); }, 1250);
     },
-    xPlus: function (b) { var cx = b.getAttribute('data-ctx'); xListe(xQ(cx)).push({ n: '', p: '', f: '' }); xNeuZeichnen(cx); },
+    xPlus: function (b) { var cx = b.getAttribute('data-ctx'); xListe(xQ(cx)).push({ n: '', p: '', f: '', eh: 'Stück' }); xNeuZeichnen(cx); },
     xVz: function (b) {
       var cx = b.getAttribute('data-ctx'), z = b.closest('.xz'), l = xListe(xQ(cx))[+b.getAttribute('data-i')], inp = $('[data-xf="p"]', z); if (!l) return;
       var p = String(l.p || '').trim(); l.p = p.charAt(0) === '-' ? p.slice(1) : '-' + p; inp.value = l.p; xAnzeige(z, l); xUpd(cx, false); inp.focus();
@@ -3279,7 +3305,7 @@ var Core = (function () {
     bearbeite: function (b) { sheetAendern(b.getAttribute('data-id')); },
     aendernSpeichern: function () {
       var e0 = S.eaus, d = aktDept(); if (!e0 || !d) return;
-      var it = editItems(S.eq, e0).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f } : { a: i.a, k: i.k, f: i.f }; });
+      var it = editItems(S.eq, e0).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f, eh: i.eh } : { a: i.a, k: i.k, f: i.f }; });
       if (!it.length) { toast('Bitte mindestens eine Menge eintragen. Zum Entfernen nimm den Papierkorb.', true); return; }
       var v = ($('#evm') ? $('#evm').value : '').trim().slice(0, 120);
       var nz = $('#edat') ? $('#edat').value : '', ee = { it: it, v: v }; if (nz && nz !== e0.z) ee.z = nz;
@@ -3291,7 +3317,7 @@ var Core = (function () {
     },
     person: function (b) { sheetPerson(b.getAttribute('data-id')); },
     personSpeichern: function () {
-      var d = aktDept(), it = draftItems(S.pq, true).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f } : { a: i.a, f: i.f }; });
+      var d = aktDept(), it = draftItems(S.pq, true).map(function (i) { return i.x ? { x: 1, n: i.n, pr: i.pr, f: i.f, eh: i.eh } : { a: i.a, f: i.f }; });
       $$('#sheet .step input').forEach(function (i) { i.blur(); });
       var wer = Core.finde(d.leute || [], S.pwer), betrag = Number($('#pSum').getAttribute('data-c')) || 0;
       var e = { id: neueId(), d: d.id, dn: d.name, p: S.pwer, pn: wer ? wer.name : '', z: S.monat, it: draftItems(S.pq, true), rab: !!d.rabatt, by: S.me.name, byId: S.me.id, at: new Date().toISOString() };
@@ -3435,10 +3461,15 @@ var Core = (function () {
     var t = ev.target, was = t.getAttribute && t.getAttribute('data-in'), xf = t.getAttribute && t.getAttribute('data-xf');
     if (xf) {
       var z = t.closest('.xz'), cx = z.getAttribute('data-xc'), l = xListe(xQ(cx))[+z.getAttribute('data-xi')];
-      if (l) { l[xf] = t.value; xAnzeige(z, l); xUpd(cx, false); }
+      if (l) {
+        l[xf] = t.value;
+        if (xf === 'eh') { var qi = $('[data-xf="f"]', z); qi.setAttribute('inputmode', Core.dez(l.eh) ? 'decimal' : 'numeric'); if (!Core.dez(l.eh) && l.f) { l.f = String(Math.round(zn(l.f))); qi.value = l.f; } var pl = $('[data-xf="p"]', z).closest('label').firstChild; pl.textContent = 'Preis in €' + (ehKurz(l.eh) ? ' je ' + l.eh : ''); }
+        xAnzeige(z, l); xUpd(cx, false);
+      }
       return;
     }
     if (was === 'menge') mengeSetzen(t.parentNode, t.value);
+    else if (was === 'ehSel') { var eg = $('[data-f="einheit"]'); if (t.value === '_andere') { $('#ehAnd').hidden = false; eg.value = ''; eg.focus(); } else { $('#ehAnd').hidden = true; eg.value = t.value; } var hh = $('#ehHinweis'); if (hh) hh.textContent = Core.dez(eg.value) ? 'Mengen dürfen Dezimalstellen haben, zum Beispiel 12,5.' : 'Es wird in ganzen Zahlen gezählt.'; artRechnen(); }
     else if (was === 'artRechnen') artRechnen();
     else if (was === 'persAdmin') persUi();
     else if (was === 'vmTag') S.vm = t.value;
@@ -3449,7 +3480,7 @@ var Core = (function () {
   document.addEventListener('change', function (ev) {
     var t = ev.target, was = t.getAttribute && t.getAttribute('data-in');
     if (was === 'datum' && Core.istTag(t.value)) { S.tag = t.value; render(); }
-    else if (was === 'menge') t.value = mengeSetzen(t.parentNode, t.value);
+    else if (was === 'menge') { var mw = mengeSetzen(t.parentNode, t.value); t.value = t.parentNode.getAttribute('data-dez') ? zf(mw) : mw; }
     else if (was === 'frDatum') { if (Core.istTag(t.value)) { fr().z = t.value; frSichern(); } else t.value = fr().z; }
     else if (was === 'frRab') { fr().rab = t.checked; frSichern(); render(); }
     else if (was === 'statVon' || was === 'statBis') {
