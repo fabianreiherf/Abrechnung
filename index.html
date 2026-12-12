@@ -543,7 +543,8 @@ a.btn { text-decoration: none; }
 .xr .pw input { min-width: 0; }
 .pm { flex: none; width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.08); color: inherit; font-size: 20px; font-weight: 700; }
 .xz.neg .pm { color: #ff6b6b; border-color: #ff6b6b; }
-.xr { grid-template-columns: 1.6fr 1fr auto auto; }
+.xr { grid-template-columns: 1.6fr 1fr auto auto; }.frof { margin: 0 0 10px; width: 100%; }
+
 </style>
 </head>
 <body>
@@ -1206,7 +1207,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 18;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 19;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -1468,7 +1469,7 @@ var Core = (function () {
       if (!n) return { fehler: 'Bitte oben eintragen, für wen die Abrechnung ist.' };
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
-      if (bb.leer) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
+      if (bb.leer && !(me.r.admin || me.r.abr)) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
       return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
@@ -1483,7 +1484,7 @@ var Core = (function () {
       var en = entwurfFinden(eid);
       if (en && !darfEntwurf(en)) return { ok: false, error: 'Das ist der Entwurf von jemand anderem.' };
       var neu = !en;
-      if (!en) { en = { id: eid, by: me.name, byId: me.id, at: io.now() }; cfg.freiEntw.push(en); }
+      if (!en) { en = { id: eid, by: me.name, byId: me.id, at: io.now(), eig: !!(me.r.admin || me.r.abr) }; cfg.freiEntw.push(en); }
       en.name = pe.name; en.z = pe.z; en.rab = pe.rab; en.it = pe.it; en.summe = pe.summe; en.ch = io.now();
       en.status = 'offen'; delete en.grund;
       if (cfg.freiEntw.length > 200) cfg.freiEntw = cfg.freiEntw.slice(-200);
@@ -1993,7 +1994,7 @@ var Core = (function () {
     var fd = r.frei ? frEntwurf() : null;
     return hallo() + erinnerung() + freigabeKarte() + (depts.length ? '<p class="frage">Für wen trägst du ein?</p>' : '') + '<div class="kacheln">' + depts.map(function (d, i) {
       return '<button class="kachel" type="button" style="--i:' + i + '" data-act="oeffne" data-id="' + esc(d.id) + '"><span class="kt"><b>' + esc(d.name) + '</b></span>' + I.r + '</button>';
-    }).join('') + (r.frei ? '<button class="kachel frei" type="button" style="--i:' + depts.length + '" data-act="freiAuf"><span class="kt"><b>+ Freie Abrechnung</b><small>' + (fd ? 'Entwurf: ' + esc(fd.name.trim() || 'ohne Namen') : r.admin ? 'Eigener Name, sofort senden oder exportieren' : 'Du speicherst sie, ein Admin sendet sie') + '</small></span>' + I.r + '</button>' : '') + '</div>' + meineEntwuerfe();
+    }).join('') + (r.frei ? '<button class="kachel frei" type="button" style="--i:' + depts.length + '" data-act="freiAuf"><span class="kt"><b>+ Freie Abrechnung</b><small>' + (fd ? 'In Arbeit: ' + esc(fd.name.trim() || 'ohne Namen') + (r.admin && entwuerfe().length ? ' · ' + entwuerfe().length + ' offen' : '') : r.admin && entwuerfe().length ? entwuerfe().length + ' offen · Neue oder gespeicherte öffnen' : r.admin ? 'Eigener Name, sofort senden oder exportieren' : 'Du speicherst sie, ein Admin sendet sie') + '</small></span>' + I.r + '</button>' : '') + '</div>' + meineEntwuerfe();
   }
   /* ---- Freie Abrechnungen von Personen: Entwürfe ---- */
   function entwuerfe() { return (S.cfg && S.cfg.freiEntw) || []; }
@@ -2001,7 +2002,7 @@ var Core = (function () {
   /* Admin: was wartet auf Freigabe */
   function freigabeKarte() {
     var r = rechte(); if (!r.admin) return '';
-    var l = entwuerfe().filter(function (e) { return e.status !== 'zurueck'; }); if (!l.length) return '';
+    var l = entwuerfe().filter(function (e) { return !e.eig && e.status !== 'zurueck'; }); if (!l.length) return '';
     return '<section class="card erinn frg"><div class="title">' + (l.length === 1 ? 'Eine freie Abrechnung wartet' : l.length + ' freie Abrechnungen warten') + ' auf deine Freigabe</div><div class="list">' + l.map(function (e) {
       return '<button class="row" type="button" data-act="frPruef" data-id="' + esc(e.id) + '"><div class="mid"><b>' + esc(e.name) + '</b><small>von ' + esc(e.by) + ' · ' + esc(tagText(e.z)) + '</small></div><span class="amt num">' + eur(e.summe || 0) + '</span></button>';
     }).join('') + '</div></section>';
@@ -2016,7 +2017,7 @@ var Core = (function () {
   }
   function frAusEntwurf(e) {
     var q = {}; (e.it || []).forEach(function (i) { if (!i.x) q[i.a] = { k: i.k || 0, f: i.f || 0 }; }); xLaden(q, e.it);
-    return { id: e.id, name: e.name, z: e.z, rab: e.rab !== false, q: q, an: '', entw: e.id, entwVon: e.by };
+    return { id: e.id, name: e.name, z: e.z, rab: e.rab !== false, q: q, an: '', entw: e.id, entwVon: e.by, entwEig: !!e.eig };
   }
   function vDept() { var d = aktDept(); return d.modus === 'person' ? vEinPerson(d) : vEinTag(d); }
   function vAdmin() {
@@ -2595,7 +2596,7 @@ var Core = (function () {
   }
   function vFrei() {
     var f = fr();
-    var h = '<section class="card frkopf"><label class="feld"><span>Für wen ist die Abrechnung?</span><input id="frName" class="frname" data-in="frName" value="' + esc(f.name) + '" maxlength="60" placeholder="z. B. Geburtstag Müller" autocomplete="off" enterkeyhint="done"></label>' +
+    var h = (rechte().admin ? '<button class="btn hell klein frof" type="button" data-act="frListe">Offene Abrechnungen (' + entwuerfe().length + ')</button>' : '') + '<section class="card frkopf"><label class="feld"><span>Für wen ist die Abrechnung?</span><input id="frName" class="frname" data-in="frName" value="' + esc(f.name) + '" maxlength="60" placeholder="z. B. Geburtstag Müller" autocomplete="off" enterkeyhint="done"></label>' +
       '<div class="frzeile"><label class="feld"><span>Datum</span><input type="date" data-in="frDatum" value="' + esc(f.z) + '"></label>' +
       '<label class="sw"><span class="t">Kistenrabatt anwenden<small>' + (f.rab ? 'Volle Kisten werden günstiger berechnet.' : 'Alles zum Einzelpreis, ohne Kistenrabatt.') + '</small></span><input type="checkbox" data-in="frRab"' + (f.rab ? ' checked' : '') + ' aria-label="Kistenrabatt anwenden"></label></div></section>';
     h += '<div class="frage-z"><p class="frage">Was wurde getrunken?</p>' + (f.rab ? '<span class="chip klein">mit Kistenrabatt</span>' : '<span class="chip klein">ohne Kistenrabatt</span>') + '</div>';
@@ -2603,10 +2604,10 @@ var Core = (function () {
     h += '<div class="bar gross" id="bar"><div class="txt"><small id="sumS"></small><b class="num" id="sumB">0,00 €</b></div><button class="btn" data-act="frWeiter" type="button">Weiter<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div>';
     h += '<section class="card frende" id="frEnde"><div class="title">Abschließen</div>' +
       (rechte().admin ? '<label class="feld"><span>E-Mail-Adresse (nur zum Senden nötig)</span><input id="frMail" data-in="frMail" type="email" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="name@beispiel.de" value="' + esc(f.an) + '"></label>' +
-      '<div class="reihe"><button class="btn hell" type="button" data-act="frAnsehen" data-fr>Ansehen</button><button class="btn hell" type="button" data-act="frExport" data-fr>Exportieren</button><button class="btn" type="button" data-act="frSenden" data-fr>Senden</button></div>' +
+      '<div class="reihe"><button class="btn hell" type="button" data-act="frAnsehen" data-fr>Ansehen</button><button class="btn hell" type="button" data-act="frExport" data-fr>Exportieren</button><button class="btn" type="button" data-act="frSenden" data-fr>Senden</button></div><button class="btn hell" type="button" data-act="frZwischen" data-fr style="margin-top:8px;width:100%">Zwischenspeichern und neue beginnen</button>' +
       '<p class="hint">Nach dem Senden steht alles wieder auf Null. Beim Exportieren fragt dich die App danach, ob sie leeren soll.</p>'
       : '<p class="hint">Du kannst die Abrechnung nur speichern. Ein Admin bekommt Bescheid, prüft sie und sendet sie ab.</p><div class="reihe"><button class="btn hell" type="button" data-act="frAnsehen" data-fr>Ansehen</button><button class="btn" type="button" data-act="frEntwSpeichern" data-fr data-busy>Speichern und melden</button></div>') +
-      (f.entw && rechte().admin ? '<p class="hint">Das ist ein Entwurf von ' + esc(f.entwVon || '') + '. Nach dem Senden ist er erledigt.</p>' : '') +
+      (f.entw && rechte().admin && !f.entwEig ? '<p class="hint">Das ist ein Entwurf von ' + esc(f.entwVon || '') + '. Nach dem Senden ist er erledigt.</p>' : '') +
       '<button class="btn rot klein" type="button" data-act="frLeeren">Alles zurücksetzen</button></section>';
     return h;
   }
@@ -2645,7 +2646,23 @@ var Core = (function () {
     if (conn && S.skript && S.skript < 10) { sheetSkriptAlt('Dein Google-Skript ist älter als die App und kennt die neue Regel für den Kistenrabatt noch nicht (Flaschen zählen über den Monat zusammen). Bitte zuerst aktualisieren, sonst stimmt das gespeicherte PDF im Archiv nicht mit dem gesendeten überein.'); return true; }
     return false;
   }
-  function entwSkriptAlt() { if (conn && S.skript && S.skript < 16) { sheetSkriptAlt('Dein Google-Skript ist älter als die App (Stand ' + S.skript + ') und kennt die Entwürfe für freie Abrechnungen noch nicht. Bitte zuerst das Skript aktualisieren.'); return true; } return false; }
+  /* Offene freie Abrechnungen (gespeichert auf dem Server, für alle Admins) */
+  function frWechsel(danach) {
+    var f = frEntwurf();
+    if (!f) { danach(); return; }
+    if (!f.name.trim()) { toast('Die Abrechnung in Arbeit hat noch keinen Namen. Gib ihr einen Namen oder leere sie, dann geht es weiter.', true); return; }
+    if (entwSkriptAlt(19)) return;
+    tu(api('freiEntwurf', { id: f.id, name: f.name.trim(), z: f.z, rab: f.rab, it: frItems() }), 'Zwischengespeichert').then(danach, function () {});
+  }
+  function frListeSheet() {
+    var l = entwuerfe().slice().sort(function (a, b) { return String(b.ch || b.at).localeCompare(String(a.ch || a.at)); }), cur = S.fr && (S.fr.entw || S.fr.id);
+    var rows = l.map(function (e) {
+      var sub = tagText(e.z) + ' · ' + (e.eig ? 'angelegt von ' + e.by : 'von ' + e.by + (e.status === 'zurueck' ? ', zurückgegeben' : ', wartet auf Freigabe'));
+      return '<div class="row"><button class="rowmain" type="button" data-act="frWaehle" data-id="' + esc(e.id) + '"><div class="mid"><b>' + esc(e.name) + (e.id === cur ? ' (in Arbeit)' : '') + '</b><small>' + esc(sub) + '</small></div><span class="amt num">' + eur(e.summe || 0) + '</span></button><button class="mini" type="button" data-act="frListeWeg" data-id="' + esc(e.id) + '" aria-label="Entwurf löschen">' + I.weg + '</button></div>';
+    }).join('');
+    sheet('Offene freie Abrechnungen', '<button class="btn" type="button" data-act="frNeueAbr">+ Neue freie Abrechnung</button><div class="list" style="margin-top:12px">' + (rows || '<p class="hint">Noch nichts zwischengespeichert. Mit „Zwischenspeichern und neue beginnen“ legst du eine Abrechnung hier ab.</p>') + '</div>');
+  }
+  function entwSkriptAlt(min) { if (conn && S.skript && S.skript < (min || 16)) { sheetSkriptAlt('Dein Google-Skript ist älter als die App (Stand ' + S.skript + ') und kennt die Entwürfe für freie Abrechnungen noch nicht. Bitte zuerst das Skript aktualisieren.'); return true; } return false; }
   function frSkriptAlt() {
     if (conn && S.skript && S.skript < 9) { sheetSkriptAlt('Dein Google-Skript ist älter als die App und kennt die freie Abrechnung und das Archiv noch nicht.'); return true; }
     return false;
@@ -3090,6 +3107,23 @@ var Core = (function () {
       geh(sc);
     },
     freiAuf: function () { fr(); geh('frei'); if (!fr().name) setTimeout(function () { var i = $('#frName'); if (i && S.screen === 'frei') i.focus({ preventScroll: true }); }, 480); },
+    frZwischen: function () {
+      var f = fr(); if (!f.name.trim()) { toast('Bitte oben den Namen eintragen, damit du sie wiederfindest.', true); return; }
+      if (entwSkriptAlt(19)) return;
+      tu(api('freiEntwurf', { id: f.id, name: f.name.trim(), z: f.z, rab: f.rab, it: frItems() }), 'Zwischengespeichert').then(function () { frNeu(); render(); }, function () {});
+    },
+    frListe: function () { frListeSheet(); },
+    frNeueAbr: function () { frWechsel(function () { frNeu(); schliesse(); render(); }); },
+    frWaehle: function (b) {
+      var id = b.getAttribute('data-id'), e = Core.finde(entwuerfe(), id); if (!e) return;
+      if (S.fr && (S.fr.entw === id || S.fr.id === id)) { schliesse(); return; }
+      frWechsel(function () { S.fr = frAusEntwurf(e); frSichern(); schliesse(); render(); });
+    },
+    frListeWeg: function (b) {
+      if (!b.classList.contains('scharf')) { b.classList.add('scharf'); b.textContent = 'Löschen?'; setTimeout(function () { if (b.isConnected) { b.classList.remove('scharf'); b.innerHTML = I.weg; } }, 3000); return; }
+      var id = b.getAttribute('data-id'); if (entwSkriptAlt()) return;
+      tu(api('freiEntwurfWeg', { id: id }), 'Gelöscht').then(function () { if (S.fr && (S.fr.id === id || S.fr.entw === id)) { S.fr = null; LS.del('frei'); } frListeSheet(); render(); }, function () {});
+    },
     frEntwSpeichern: function () {
       var p = frPruefen(false); if (!p || entwSkriptAlt()) return;
       var f = fr();

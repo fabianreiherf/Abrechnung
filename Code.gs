@@ -592,7 +592,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 18;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 19;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -854,7 +854,7 @@ var Core = (function () {
       if (!n) return { fehler: 'Bitte oben eintragen, für wen die Abrechnung ist.' };
       if (!istTag(rq.z)) return { fehler: 'Datum fehlt.' };
       var bb = freiBeleg(cfg, { name: n, z: rq.z, rab: rq.rab, it: rq.it });
-      if (bb.leer) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
+      if (bb.leer && !(me.r.admin || me.r.abr)) return { fehler: 'Bitte mindestens eine Menge eintragen.' };
       return { name: n, z: rq.z, rab: rq.rab !== false, it: (Array.isArray(rq.it) ? rq.it : []).map(function (i) { return i && i.x ? { x: 1, n: str(i.n, 40), pr: Math.round(Number(i.pr) || 0), f: ganz(i.f, 9999) } : { a: str(i && i.a, 40), k: ganz(i && i.k, 999), f: ganz(i && i.f, 9999) }; }), summe: bb.summe };
     }
     function entwurfFinden(id) { var l = cfg.freiEntw || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
@@ -869,7 +869,7 @@ var Core = (function () {
       var en = entwurfFinden(eid);
       if (en && !darfEntwurf(en)) return { ok: false, error: 'Das ist der Entwurf von jemand anderem.' };
       var neu = !en;
-      if (!en) { en = { id: eid, by: me.name, byId: me.id, at: io.now() }; cfg.freiEntw.push(en); }
+      if (!en) { en = { id: eid, by: me.name, byId: me.id, at: io.now(), eig: !!(me.r.admin || me.r.abr) }; cfg.freiEntw.push(en); }
       en.name = pe.name; en.z = pe.z; en.rab = pe.rab; en.it = pe.it; en.summe = pe.summe; en.ch = io.now();
       en.status = 'offen'; delete en.grund;
       if (cfg.freiEntw.length > 200) cfg.freiEntw = cfg.freiEntw.slice(-200);
