@@ -380,7 +380,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }

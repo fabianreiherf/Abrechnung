@@ -999,7 +999,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -2542,18 +2542,17 @@ var Core = (function () {
       y += 12;
       f('normal', 8.5, MUT); t((b.stueck ? 'Mengen für den ganzen Monat.' : 'Mengen in Flaschen für den ganzen Monat.') + (mitRab ? ' Kistenrabatt je voller Kiste.' : ' Ohne Kistenrabatt.'), L, y);
     } else {
-      var XM = 92, XF = 124, XE = 147, XB = 172;
+      var XM = 100, XE = 135, XB = 168;
       var sKopf = function () {
-        f('bold', 8.5, MUT); t('Position', L + 1.5, y + 5); t('Menge', XM, y + 5); t('Flaschen', XF, y + 5); t('Einzelpreis', XE, y + 5); t('Betrag', XB, y + 5);
+        f('bold', 8.5, MUT); t('Position', L + 1.5, y + 5); t('Menge', XM, y + 5); t('Einzelpreis', XE, y + 5); t('Betrag', XB, y + 5);
         y += 7.5; linie(L, y, R, 0.4, BLAU);
       };
       h2('Zusammenfassung'); y -= 2; sKopf();
       b.positionen.forEach(function (p) {
         var hh = p.sorten ? 11 : 8; platz(hh, sKopf);
-        var mT = p.typ === 'stueck' ? zf(p.menge) + ' ' + (p.eh || 'Stück') : p.typ === 'kiste' ? zf(p.menge) + (p.menge === 1 ? ' Kiste' : ' Kisten') : zf(p.menge) + (p.menge === 1 ? ' Flasche' : ' Flaschen'), nB = 68;
-        var fl = p.typ === 'kiste' ? p.menge * p.ks : p.typ === 'flasche' ? p.menge : null;
+        var mT = p.typ === 'stueck' ? zf(p.menge) + ' ' + (p.eh || 'Stück') : zf(p.menge), nB = 76;
         f('normal', 10.5, FG); t(passt(p.name + (p.typ === 'kiste' ? ', Kiste (' + p.ks + ' Flaschen)' : p.typ === 'stueck' ? '' : ', Flasche'), nB), L + 1.5, y + 5);
-        t(mT, XM, y + 5); if (fl !== null) t(zf(fl), XF, y + 5); t(eur(p.einzel), XE, y + 5); t(eur(p.betrag), XB, y + 5);
+        t(mT, XM, y + 5); t(eur(p.einzel), XE, y + 5); t(eur(p.betrag), XB, y + 5);
         if (p.sorten) { f('normal', 8.5, MUT); t(passt(p.sorten, 105), L + 1.5, y + 9); }
         y += hh; linie(L, y, R, 0.2, LIN);
       });
