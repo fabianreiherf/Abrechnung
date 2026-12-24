@@ -560,6 +560,9 @@ a.btn { text-decoration: none; }
 .rcpa.kein { border-color: #c0392b; background: rgba(192,57,43,.12); }
 .rcbar .btn { white-space: nowrap; }
 
+.gk-l small.rot { color: #c0392b; font-weight: 700; }
+.title.klein { font-size: .95rem; margin: 14px 0 4px; }
+
 </style>
 </head>
 <body>
@@ -1010,7 +1013,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Flasche', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Glas', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -1111,21 +1114,30 @@ var Core = (function () {
 
   /* ---------- Rechner: eigene Artikel mit mehreren Preisarten (nichts davon wird abgerechnet) ---------- */
   var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
+  /* zweite Einheit: { eh, m: 'ab' (rechnet sich aus der ersten: ks Stück der ersten), ks } oder { eh, m: 'eigen', p: [Cent|null ×3] } */
+  function rechZ(x) {
+    var z = x.z;
+    if (!z && x.ks) z = { eh: 'Kiste', m: 'ab', ks: x.ks };
+    if (!z || !z.eh) return null;
+    var eh = str(z.eh, 14); if (!eh) return null;
+    if (z.m === 'eigen') return { eh: eh, m: 'eigen', p: [0, 1, 2].map(function (i) { var v = Array.isArray(z.p) ? z.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; }) };
+    var ks = Math.max(0, Math.min(999, Math.round(Number(z.ks)) || 0)); if (!ks) return null;
+    return { eh: eh, m: 'ab', ks: ks };
+  }
   function rechStand(cfg) {
-    var r = cfg.rech || {};
-    var arts = (Array.isArray(r.arts) ? r.arts : []).map(function (x) { return x; }), out = [];
-    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit Flasche und Kiste */
+    var r = cfg.rech || {}, arts = Array.isArray(r.arts) ? r.arts : [], out = [];
+    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit zweiter Einheit */
     arts.forEach(function (x) {
       var m = /^(.*), Kiste \((\d+)\)$/.exec(x.n || '');
       if (m && x.eh === 'Kiste') {
-        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
+        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks && !out[i].z) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
         out.push({ id: x.id, n: m[1], eh: 'Flasche', ks: +m[2], p: (x.p || []).map(function (v) { return v == null ? null : Math.round(v / +m[2]); }) });
         return;
       }
       out.push(x);
     });
-    out.forEach(function (x) { var m = /^(.*), Flasche$/.exec(x.n || ''); if (m && !x.ks) { var k = out.filter(function (y) { return y.ks && y.n === m[1]; })[0]; if (k) x.skip = 1; } });
-    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out.filter(function (x) { return !x.skip; }) };
+    out = out.map(function (x) { return { id: x.id, n: x.n, eh: x.ks && !x.z ? 'Flasche' : x.eh, p: x.p, z: rechZ(x) }; });
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out };
   }
   function rechNormal(d) {
     d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
@@ -1133,8 +1145,8 @@ var Core = (function () {
       var n = str(x.n, 40); if (!n) return;
       var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
       var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
-      var ks = Math.max(0, Math.min(999, Math.round(Number(x.ks)) || 0));
-      arts.push({ id: id, n: n, eh: ks ? 'Flasche' : (str(x.eh, 14) || 'Stück'), ks: ks, p: p });
+      var z = rechZ(x);
+      arts.push({ id: id, n: n, eh: x.ks && !x.z ? 'Flasche' : (str(x.eh, 14) || 'Stück'), p: p, z: z });
     });
     return { pa: pa, arts: arts };
   }
@@ -1258,7 +1270,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 24;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 25;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2099,14 +2111,21 @@ var Core = (function () {
   function rcArts() {
     var R = rcR(), c = rc();
     return R.arts.map(function (x) {
-      var pi = c.ov[x.id] == null ? c.pa : c.ov[x.id], v = x.p && x.p[pi];
-      return { id: x.id, name: x.n, typ: x.ks ? 'kiste' : 'stueck', kiste: x.ks || 0, rt: 'none', rv: 0, einheit: x.eh, sorten: '', preis: (v || 0) / 100, kein: v == null, pi: pi, pr: v == null ? 0 : v, abw: c.ov[x.id] != null };
+      var pi = c.ov[x.id] == null ? c.pa : c.ov[x.id], v = x.p && x.p[pi], z = x.z, v2 = null;
+      if (z) v2 = z.m === 'eigen' ? (z.p && z.p[pi] != null ? z.p[pi] : null) : (v == null ? null : v * z.ks);
+      return { id: x.id, name: x.n, einheit: x.eh, z: z, pi: pi, pr: v == null ? 0 : v, kein: v == null, pr2: v2 == null ? 0 : v2, kein2: !!z && v2 == null, abw: c.ov[x.id] != null, typ: 'stueck', preis: (v || 0) / 100, sorten: '' };
     });
   }
+  function rcZeile(a, fld, eh, pr, kein, wert) {
+    return '<div class="gk-zeile"><div class="gk-l"><b>' + esc(eh) + '</b><small class="num' + (kein ? ' rot' : '') + '">' + (kein ? 'kein Preis' : 'je ' + eur(pr)) + '</small></div>' + zaehler('r', a.id, fld, wert, eh + ' ' + a.name, Core.dez(eh)) + '</div>';
+  }
   function rcKarte(a, i) {
-    var h = artKarte('r', a, i, rc().q[a.id] || {}, true, false), R = rcR();
-    var pa = '<button type="button" class="rcpa' + (a.kein ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + (a.kein ? ' · kein Preis eingetragen' : ' · ' + eur(a.pr) + (a.kiste ? ' je Flasche' : '')) + '</span><i>Preis ändern</i></button>';
-    var k = h.lastIndexOf('<div class="zus"'); return h.slice(0, k) + pa + h.slice(k);
+    var q = rc().q[a.id] || {}, sorte = artSorte({ name: a.name, typ: a.z ? 'kiste' : 'stueck', id: a.id }, i), R = rcR();
+    var preis = a.kein && (!a.z || a.kein2) ? 'kein Preis eingetragen' : eur(a.pr) + (a.z ? ' · ' + (a.kein2 ? 'kein Preis' : eur(a.pr2)) : '');
+    return '<section class="gk gk-' + sorte + ((q.k || q.f) ? ' an' : '') + '" style="--i:' + i + '" data-gk="' + esc(a.id) + '">' +
+      '<div class="gk-kopf"><span class="gk-ic" aria-hidden="true"><svg viewBox="0 0 24 24">' + (SYMBOL[sorte] || SYMBOL.bier) + '</svg></span><div class="gk-t"><h2>' + esc(a.name) + '</h2></div><span class="gk-sum num" data-sum="' + esc(a.id) + '" hidden></span></div>' +
+      rcZeile(a, 'f', a.einheit, a.pr, a.kein, q.f) + (a.z ? rcZeile(a, 'k', a.z.eh, a.pr2, a.kein2, q.k) : '') +
+      '<button type="button" class="rcpa' + (a.kein || a.kein2 ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + ' · ' + preis + '</span><i>Preis ändern</i></button></section>';
   }
   function vRech() {
     var R = rcR(), c = rc(), arts = rcArts();
@@ -2119,8 +2138,8 @@ var Core = (function () {
     var el = $('#rcB'); if (!el) return;
     var q = rc().q, sum = 0, n = 0, ohne = 0;
     rcArts().forEach(function (a) {
-      var x = q[a.id] || {}, f = x.f || 0, k = a.kiste ? (x.k || 0) : 0, b = a.kein ? 0 : Math.round(f * a.pr) + k * a.kiste * a.pr;
-      sum += b; if (f || k) { n++; if (a.kein) ohne++; }
+      var x = q[a.id] || {}, f = x.f || 0, k = a.z ? (x.k || 0) : 0, b = (a.kein ? 0 : Math.round(f * a.pr)) + (a.kein2 ? 0 : Math.round(k * a.pr2));
+      sum += b; if (f || k) { n++; if ((f && a.kein) || (k && a.kein2)) ohne++; }
       gkStand(view, a, x, b, live);
     });
     (q._x || []).forEach(function (x) { var pr = xCent(x.p), eh = x.eh || 'Stück', f = Core.dez(eh) ? Math.round(zn(x.f) * 100) / 100 : Math.round(zn(x.f)); if (pr && f > 0) { sum += Math.round(pr * f); n++; } });
@@ -2134,7 +2153,7 @@ var Core = (function () {
     var R = rcR();
     return '<section class="card"><div class="head"><div class="title">Rechner-Artikel</div></div><div class="reihe"><button class="btn hell klein" data-act="rArtAus">Aus Artikelliste</button><button class="btn klein" data-act="rArtNeu">+ Neuer Artikel</button></div><div class="list">' +
       (R.arts.length ? R.arts.map(function (a, i, alle) {
-        return '<div class="row"><button class="rowmain" type="button" data-act="rArt" data-id="' + esc(a.id) + '"><div class="mid"><b>' + esc(a.n) + '</b><small>' + R.pa.map(function (n, k) { return esc(n) + ' ' + rcEuro(a.p[k]); }).join(' · ') + (a.ks ? ' · je Flasche, Kiste à ' + a.ks : ' · je ' + esc(a.eh)) + '</small></div></button>' +
+        return '<div class="row"><button class="rowmain" type="button" data-act="rArt" data-id="' + esc(a.id) + '"><div class="mid"><b>' + esc(a.n) + '</b><small>' + R.pa.map(function (n, k) { return esc(n) + ' ' + rcEuro(a.p[k]); }).join(' · ') + (' · je ' + esc(a.eh) + (a.z ? (a.z.m === 'ab' ? ', ' + esc(a.z.eh) + ' à ' + a.z.ks : ', ' + esc(a.z.eh) + ' ' + R.pa.map(function (n, k) { return rcEuro((a.z.p || [])[k]); }).join(' / ')) : '')) + '</small></div></button>' +
           '<button class="mini" type="button" data-act="rArtHoch" data-id="' + esc(a.id) + '" aria-label="Nach oben"' + (i === 0 ? ' disabled' : '') + '>' + I.hoch + '</button>' +
           '<button class="mini" type="button" data-act="rArtRunter" data-id="' + esc(a.id) + '" aria-label="Nach unten"' + (i === alle.length - 1 ? ' disabled' : '') + '>' + I.runter + '</button></div>';
       }).join('') : '<p class="hint">Noch keine Artikel. Übernimm welche aus deiner Artikelliste oder lege neue an.</p>') +
@@ -2147,15 +2166,26 @@ var Core = (function () {
     var t = list[i]; list[i] = list[j]; list[j] = t;
     rcSpeichern({ pa: R.pa, arts: list }).then(function () { render(); }, function () {});
   }
+  function rzUi() {
+    var eh = $('#sheet [data-f="zeh"]').value, m = $('#sheet [data-f="zm"]').value;
+    $('#rzRest').hidden = !eh; $('#rzAb').hidden = m !== 'ab'; $('#rzEigen').hidden = m !== 'eigen';
+    var l = $('#rzAbL'); if (l) l.textContent = 'Wie viele ' + ($('#sheet [data-f="einheit"]').value || 'Stück') + ' sind in einer ' + eh + '?';
+  }
   function sheetRArt(id) {
-    var R = rcR(), a = id ? Core.finde(R.arts, id) : { n: '', eh: 'Stück', p: [null, null, null] };
+    var R = rcR(), a = id ? Core.finde(R.arts, id) : { n: '', eh: 'Stück', p: [null, null, null], z: null };
+    var z = a.z || { eh: '', m: 'ab', ks: '', p: [null, null, null] };
     S.ed = { typ: 'rart', id: id || null };
+    var pf = function (pre, arr, extra) { return R.pa.map(function (n, k) { return '<label class="feld"><span>' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="' + pre + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (arr[k] == null ? '' : euroFeld(arr[k] / 100)) + '"></label>'; }).join(''); };
     sheet(id ? 'Rechner-Artikel' : 'Neuer Rechner-Artikel',
-      '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.n) + '" maxlength="40" autocomplete="off" placeholder="z. B. Bier 0,33 l"></label>' +
-      '<label class="feld"><span>Flaschen je Kiste (nur bei Getränken mit Kiste)</span><input data-f="ks" inputmode="numeric" autocomplete="off" placeholder="leer = ohne Kiste" value="' + (a.ks || '') + '"><small class="hint">Dann steht der Artikel mit Flasche und Kiste in einer Karte. Die Preise unten gelten je Flasche.</small></label>' +
-      ehWahl(a.eh || 'Stück') +
-      R.pa.map(function (n, k) { return '<label class="feld"><span>' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="p' + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (a.p[k] == null ? '' : euroFeld(a.p[k] / 100)) + '"></label>'; }).join('') +
+      '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.n) + '" maxlength="40" autocomplete="off" placeholder="z. B. Fassbier"></label>' +
+      '<div class="title klein">Erste Einheit</div>' + ehWahl(a.eh || 'Stück') + pf('p', a.p) +
+      '<div class="title klein">Zweite Einheit (optional)</div>' +
+      '<label class="feld"><span>Zweite Einheit</span><select data-f="zeh" data-in="rzUi"><option value="">– keine –</option>' + Core.EINHEITEN.map(function (e) { return '<option' + (z.eh === e ? ' selected' : '') + '>' + e + '</option>'; }).join('') + '</select></label>' +
+      '<div id="rzRest"><label class="feld"><span>Preis der zweiten Einheit</span><select data-f="zm" data-in="rzUi"><option value="ab"' + (z.m === 'ab' ? ' selected' : '') + '>Rechnet sich aus der ersten (z. B. Kiste mit 24 Flaschen)</option><option value="eigen"' + (z.m === 'eigen' ? ' selected' : '') + '>Eigener Preis</option></select></label>' +
+      '<label class="feld" id="rzAb"><span id="rzAbL"></span><input data-f="zks" inputmode="numeric" autocomplete="off" value="' + (z.ks || '') + '"></label>' +
+      '<div id="rzEigen">' + pf('zp', z.p || [null, null, null]) + '</div></div>' +
       '<div class="reihe">' + (id ? '<button class="btn rot" data-act="rArtWeg" data-busy>Löschen</button>' : '') + '<button class="btn" data-act="rArtSpeichern" data-busy>Speichern</button></div>');
+    rzUi();
   }
 
   /* ================= Eintragen ================= */
@@ -3491,7 +3521,7 @@ var Core = (function () {
     seg: function (b) {
       var fname = b.getAttribute('data-f'); S.ed[fname] = b.getAttribute('data-v');
       $$('[data-act="seg"][data-f="' + fname + '"]', b.parentNode).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      if (S.ed.typ === 'art') { if (fname === 'rt') { var rv = $('#sheet [data-f="rv"]'); if (!Number(String(rv.value).replace(',', '.'))) rv.value = S.ed.rt === 'pct' ? '10' : ''; } artRechnen(); }
+      if (S.ed.typ === 'art') { if (fname === 'rt') { var rv = $('#sheet [data-f="rv"]'); if (!Number(String(rv.value).replace(',', '.'))) rv.value = S.ed.rt === 'pct' ? '10' : ''; } artRechnen(); if ($('#rzRest')) rzUi(); }
       if (S.ed.typ === 'dept') deptModus();
       if (S.ed.typ === 'pers') persUi();
     },
@@ -3503,7 +3533,8 @@ var Core = (function () {
       var id = b.getAttribute('data-id'), a = rcArts().filter(function (x) { return x.id === id; })[0], R = rcR(), x = Core.finde(R.arts, id); if (!a) return;
       S.ed = { typ: 'rpa', id: id };
       sheet(esc(a.name), '<p class="hint">Welcher Preis soll für diesen Artikel gelten?</p><div class="list">' + R.pa.map(function (n, k) {
-        var v = x.p[k]; return '<button class="row" type="button" data-act="rcPaWahl" data-i="' + k + '"' + (v == null ? ' disabled' : '') + '><div class="mid"><b>' + esc(n) + (k === a.pi ? ' ✓' : '') + '</b><small>' + (v == null ? 'kein Preis eingetragen' : 'je ' + esc(x.eh)) + '</small></div><span class="amt num">' + (v == null ? '–' : eur(v)) + '</span></button>';
+        var v = x.p[k], v2 = !x.z ? null : x.z.m === 'eigen' ? (x.z.p || [])[k] : (v == null ? null : v * x.z.ks), leer = v == null && v2 == null;
+        return '<button class="row" type="button" data-act="rcPaWahl" data-i="' + k + '"' + (leer ? ' disabled' : '') + '><div class="mid"><b>' + esc(n) + (k === a.pi ? ' ✓' : '') + '</b><small>' + (leer ? 'kein Preis eingetragen' : 'je ' + esc(x.eh) + (x.z ? ' · je ' + esc(x.z.eh) : '')) + '</small></div><span class="amt num">' + (leer ? '–' : rcEuro(v) + (x.z ? ' · ' + rcEuro(v2) : '')) + '</span></button>';
       }).join('') + '</div>');
     },
     rcPaWahl: function (b) { var c = rc(), k = +b.getAttribute('data-i'); if (k === c.pa) delete c.ov[S.ed.id]; else c.ov[S.ed.id] = k; schliesse(); render(); },
@@ -3514,7 +3545,10 @@ var Core = (function () {
     rArtSpeichern: function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
       var R = rcR(), cent = function (s) { s = String(s || '').trim(); if (!s) return null; var v = parseFloat(s.replace(/[\s€]/g, '').replace(',', '.')); return isFinite(v) && v >= 0 ? Math.round(v * 100) : null; };
-      var ks = Math.max(0, Math.round(Number(String(feld('ks') || '').replace(',', '.'))) || 0), neu = { id: S.ed.id || undefined, n: name, ks: ks, eh: ks ? 'Flasche' : (feld('einheit') || 'Stück'), p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))] };
+      var zeh = feld('zeh'), zm = feld('zm'), zks = Math.round(Number(String(feld('zks') || '').replace(',', '.'))) || 0, z = null;
+      if (zeh && zm === 'ab') { if (zks < 1) { toast('Anzahl in der zweiten Einheit fehlt', true); return; } z = { eh: zeh, m: 'ab', ks: zks }; }
+      else if (zeh) z = { eh: zeh, m: 'eigen', p: [cent(feld('zp0')), cent(feld('zp1')), cent(feld('zp2'))] };
+      var neu = { id: S.ed.id || undefined, n: name, eh: feld('einheit') || 'Stück', p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))], z: z };
       var list = R.arts.map(function (a) { return a.id === S.ed.id ? neu : a; }); if (!S.ed.id) list.push(neu);
       rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Gespeichert', name); }, function () {});
     },
@@ -3534,7 +3568,7 @@ var Core = (function () {
         if (!cb.checked) return; var a = Core.finde(S.cfg.arts, cb.getAttribute('data-aus')); if (!a) return;
         var c = Core.cent(a.preis);
         if (a.typ === 'stueck') { list.push({ n: a.name, eh: a.einheit || 'Stück', p: [null, c, null] }); n++; }
-        else { list.push({ n: a.name, eh: 'Flasche', ks: a.kiste, p: [null, c, null] }); n++; }
+        else { list.push({ n: a.name, eh: 'Flasche', p: [null, c, null], z: { eh: 'Kiste', m: 'ab', ks: a.kiste } }); n++; }
       });
       if (!n) { toast('Nichts ausgewählt', true); return; }
       rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Übernommen', mehrzahl(n, 'Artikel', 'Artikel') + ' · Preise ergänzen'); }, function () {});
@@ -3655,9 +3689,10 @@ var Core = (function () {
       return;
     }
     if (was === 'menge') mengeSetzen(t.parentNode, t.value);
-    else if (was === 'ehSel') { var eg = $('[data-f="einheit"]'); if (t.value === '_andere') { $('#ehAnd').hidden = false; eg.value = ''; eg.focus(); } else { $('#ehAnd').hidden = true; eg.value = t.value; } var hh = $('#ehHinweis'); if (hh) hh.textContent = Core.dez(eg.value) ? 'Mengen dürfen Dezimalstellen haben, zum Beispiel 12,5.' : 'Es wird in ganzen Zahlen gezählt.'; artRechnen(); }
+    else if (was === 'ehSel') { var eg = $('[data-f="einheit"]'); if (t.value === '_andere') { $('#ehAnd').hidden = false; eg.value = ''; eg.focus(); } else { $('#ehAnd').hidden = true; eg.value = t.value; } var hh = $('#ehHinweis'); if (hh) hh.textContent = Core.dez(eg.value) ? 'Mengen dürfen Dezimalstellen haben, zum Beispiel 12,5.' : 'Es wird in ganzen Zahlen gezählt.'; artRechnen(); if ($('#rzRest')) rzUi(); }
     else if (was === 'artRechnen') artRechnen();
     else if (was === 'persAdmin') persUi();
+    else if (was === 'rzUi') rzUi();
     else if (was === 'vmTag') S.vm = t.value;
     else if (was === 'frName') { fr().name = t.value; frSichern(); }
     else if (was === 'frMail') { fr().an = t.value; frSichern(); }

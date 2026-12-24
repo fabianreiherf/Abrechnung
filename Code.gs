@@ -380,7 +380,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Flasche', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Glas', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -481,21 +481,30 @@ var Core = (function () {
 
   /* ---------- Rechner: eigene Artikel mit mehreren Preisarten (nichts davon wird abgerechnet) ---------- */
   var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
+  /* zweite Einheit: { eh, m: 'ab' (rechnet sich aus der ersten: ks Stück der ersten), ks } oder { eh, m: 'eigen', p: [Cent|null ×3] } */
+  function rechZ(x) {
+    var z = x.z;
+    if (!z && x.ks) z = { eh: 'Kiste', m: 'ab', ks: x.ks };
+    if (!z || !z.eh) return null;
+    var eh = str(z.eh, 14); if (!eh) return null;
+    if (z.m === 'eigen') return { eh: eh, m: 'eigen', p: [0, 1, 2].map(function (i) { var v = Array.isArray(z.p) ? z.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; }) };
+    var ks = Math.max(0, Math.min(999, Math.round(Number(z.ks)) || 0)); if (!ks) return null;
+    return { eh: eh, m: 'ab', ks: ks };
+  }
   function rechStand(cfg) {
-    var r = cfg.rech || {};
-    var arts = (Array.isArray(r.arts) ? r.arts : []).map(function (x) { return x; }), out = [];
-    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit Flasche und Kiste */
+    var r = cfg.rech || {}, arts = Array.isArray(r.arts) ? r.arts : [], out = [];
+    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit zweiter Einheit */
     arts.forEach(function (x) {
       var m = /^(.*), Kiste \((\d+)\)$/.exec(x.n || '');
       if (m && x.eh === 'Kiste') {
-        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
+        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks && !out[i].z) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
         out.push({ id: x.id, n: m[1], eh: 'Flasche', ks: +m[2], p: (x.p || []).map(function (v) { return v == null ? null : Math.round(v / +m[2]); }) });
         return;
       }
       out.push(x);
     });
-    out.forEach(function (x) { var m = /^(.*), Flasche$/.exec(x.n || ''); if (m && !x.ks) { var k = out.filter(function (y) { return y.ks && y.n === m[1]; })[0]; if (k) x.skip = 1; } });
-    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out.filter(function (x) { return !x.skip; }) };
+    out = out.map(function (x) { return { id: x.id, n: x.n, eh: x.ks && !x.z ? 'Flasche' : x.eh, p: x.p, z: rechZ(x) }; });
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out };
   }
   function rechNormal(d) {
     d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
@@ -503,8 +512,8 @@ var Core = (function () {
       var n = str(x.n, 40); if (!n) return;
       var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
       var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
-      var ks = Math.max(0, Math.min(999, Math.round(Number(x.ks)) || 0));
-      arts.push({ id: id, n: n, eh: ks ? 'Flasche' : (str(x.eh, 14) || 'Stück'), ks: ks, p: p });
+      var z = rechZ(x);
+      arts.push({ id: id, n: n, eh: x.ks && !x.z ? 'Flasche' : (str(x.eh, 14) || 'Stück'), p: p, z: z });
     });
     return { pa: pa, arts: arts };
   }
@@ -628,7 +637,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 24;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 25;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
