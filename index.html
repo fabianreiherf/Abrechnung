@@ -1113,7 +1113,19 @@ var Core = (function () {
   var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
   function rechStand(cfg) {
     var r = cfg.rech || {};
-    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: Array.isArray(r.arts) ? r.arts : [] };
+    var arts = (Array.isArray(r.arts) ? r.arts : []).map(function (x) { return x; }), out = [];
+    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit Flasche und Kiste */
+    arts.forEach(function (x) {
+      var m = /^(.*), Kiste \((\d+)\)$/.exec(x.n || '');
+      if (m && x.eh === 'Kiste') {
+        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
+        out.push({ id: x.id, n: m[1], eh: 'Flasche', ks: +m[2], p: (x.p || []).map(function (v) { return v == null ? null : Math.round(v / +m[2]); }) });
+        return;
+      }
+      out.push(x);
+    });
+    out.forEach(function (x) { var m = /^(.*), Flasche$/.exec(x.n || ''); if (m && !x.ks) { var k = out.filter(function (y) { return y.ks && y.n === m[1]; })[0]; if (k) x.skip = 1; } });
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out.filter(function (x) { return !x.skip; }) };
   }
   function rechNormal(d) {
     d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
@@ -1121,7 +1133,8 @@ var Core = (function () {
       var n = str(x.n, 40); if (!n) return;
       var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
       var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
-      arts.push({ id: id, n: n, eh: str(x.eh, 14) || 'Stück', p: p });
+      var ks = Math.max(0, Math.min(999, Math.round(Number(x.ks)) || 0));
+      arts.push({ id: id, n: n, eh: ks ? 'Flasche' : (str(x.eh, 14) || 'Stück'), ks: ks, p: p });
     });
     return { pa: pa, arts: arts };
   }
@@ -1245,7 +1258,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 23;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 24;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2087,12 +2100,12 @@ var Core = (function () {
     var R = rcR(), c = rc();
     return R.arts.map(function (x) {
       var pi = c.ov[x.id] == null ? c.pa : c.ov[x.id], v = x.p && x.p[pi];
-      return { id: x.id, name: x.n, typ: 'stueck', einheit: x.eh, sorten: '', preis: (v || 0) / 100, kein: v == null, pi: pi, pr: v == null ? 0 : v, abw: c.ov[x.id] != null };
+      return { id: x.id, name: x.n, typ: x.ks ? 'kiste' : 'stueck', kiste: x.ks || 0, rt: 'none', rv: 0, einheit: x.eh, sorten: '', preis: (v || 0) / 100, kein: v == null, pi: pi, pr: v == null ? 0 : v, abw: c.ov[x.id] != null };
     });
   }
   function rcKarte(a, i) {
-    var h = artKarte('r', a, i, rc().q[a.id] || {}, false, false), R = rcR();
-    var pa = '<button type="button" class="rcpa' + (a.kein ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + (a.kein ? ' · kein Preis eingetragen' : ' · ' + eur(a.pr)) + '</span><i>Preis ändern</i></button>';
+    var h = artKarte('r', a, i, rc().q[a.id] || {}, true, false), R = rcR();
+    var pa = '<button type="button" class="rcpa' + (a.kein ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + (a.kein ? ' · kein Preis eingetragen' : ' · ' + eur(a.pr) + (a.kiste ? ' je Flasche' : '')) + '</span><i>Preis ändern</i></button>';
     var k = h.lastIndexOf('<div class="zus"'); return h.slice(0, k) + pa + h.slice(k);
   }
   function vRech() {
@@ -2106,8 +2119,8 @@ var Core = (function () {
     var el = $('#rcB'); if (!el) return;
     var q = rc().q, sum = 0, n = 0, ohne = 0;
     rcArts().forEach(function (a) {
-      var x = q[a.id] || {}, f = x.f || 0, b = a.kein ? 0 : Math.round(f * a.pr);
-      sum += b; if (f) { n++; if (a.kein) ohne++; }
+      var x = q[a.id] || {}, f = x.f || 0, k = a.kiste ? (x.k || 0) : 0, b = a.kein ? 0 : Math.round(f * a.pr) + k * a.kiste * a.pr;
+      sum += b; if (f || k) { n++; if (a.kein) ohne++; }
       gkStand(view, a, x, b, live);
     });
     (q._x || []).forEach(function (x) { var pr = xCent(x.p), eh = x.eh || 'Stück', f = Core.dez(eh) ? Math.round(zn(x.f) * 100) / 100 : Math.round(zn(x.f)); if (pr && f > 0) { sum += Math.round(pr * f); n++; } });
@@ -2121,7 +2134,7 @@ var Core = (function () {
     var R = rcR();
     return '<section class="card"><div class="head"><div class="title">Rechner-Artikel</div></div><div class="reihe"><button class="btn hell klein" data-act="rArtAus">Aus Artikelliste</button><button class="btn klein" data-act="rArtNeu">+ Neuer Artikel</button></div><div class="list">' +
       (R.arts.length ? R.arts.map(function (a, i, alle) {
-        return '<div class="row"><button class="rowmain" type="button" data-act="rArt" data-id="' + esc(a.id) + '"><div class="mid"><b>' + esc(a.n) + '</b><small>' + R.pa.map(function (n, k) { return esc(n) + ' ' + rcEuro(a.p[k]); }).join(' · ') + ' · je ' + esc(a.eh) + '</small></div></button>' +
+        return '<div class="row"><button class="rowmain" type="button" data-act="rArt" data-id="' + esc(a.id) + '"><div class="mid"><b>' + esc(a.n) + '</b><small>' + R.pa.map(function (n, k) { return esc(n) + ' ' + rcEuro(a.p[k]); }).join(' · ') + (a.ks ? ' · je Flasche, Kiste à ' + a.ks : ' · je ' + esc(a.eh)) + '</small></div></button>' +
           '<button class="mini" type="button" data-act="rArtHoch" data-id="' + esc(a.id) + '" aria-label="Nach oben"' + (i === 0 ? ' disabled' : '') + '>' + I.hoch + '</button>' +
           '<button class="mini" type="button" data-act="rArtRunter" data-id="' + esc(a.id) + '" aria-label="Nach unten"' + (i === alle.length - 1 ? ' disabled' : '') + '>' + I.runter + '</button></div>';
       }).join('') : '<p class="hint">Noch keine Artikel. Übernimm welche aus deiner Artikelliste oder lege neue an.</p>') +
@@ -2139,6 +2152,7 @@ var Core = (function () {
     S.ed = { typ: 'rart', id: id || null };
     sheet(id ? 'Rechner-Artikel' : 'Neuer Rechner-Artikel',
       '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.n) + '" maxlength="40" autocomplete="off" placeholder="z. B. Bier 0,33 l"></label>' +
+      '<label class="feld"><span>Flaschen je Kiste (nur bei Getränken mit Kiste)</span><input data-f="ks" inputmode="numeric" autocomplete="off" placeholder="leer = ohne Kiste" value="' + (a.ks || '') + '"><small class="hint">Dann steht der Artikel mit Flasche und Kiste in einer Karte. Die Preise unten gelten je Flasche.</small></label>' +
       ehWahl(a.eh || 'Stück') +
       R.pa.map(function (n, k) { return '<label class="feld"><span>' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="p' + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (a.p[k] == null ? '' : euroFeld(a.p[k] / 100)) + '"></label>'; }).join('') +
       '<div class="reihe">' + (id ? '<button class="btn rot" data-act="rArtWeg" data-busy>Löschen</button>' : '') + '<button class="btn" data-act="rArtSpeichern" data-busy>Speichern</button></div>');
@@ -3500,7 +3514,7 @@ var Core = (function () {
     rArtSpeichern: function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
       var R = rcR(), cent = function (s) { s = String(s || '').trim(); if (!s) return null; var v = parseFloat(s.replace(/[\s€]/g, '').replace(',', '.')); return isFinite(v) && v >= 0 ? Math.round(v * 100) : null; };
-      var neu = { id: S.ed.id || undefined, n: name, eh: feld('einheit') || 'Stück', p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))] };
+      var ks = Math.max(0, Math.round(Number(String(feld('ks') || '').replace(',', '.'))) || 0), neu = { id: S.ed.id || undefined, n: name, ks: ks, eh: ks ? 'Flasche' : (feld('einheit') || 'Stück'), p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))] };
       var list = R.arts.map(function (a) { return a.id === S.ed.id ? neu : a; }); if (!S.ed.id) list.push(neu);
       rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Gespeichert', name); }, function () {});
     },
@@ -3510,7 +3524,7 @@ var Core = (function () {
     },
     rArtAus: function () {
       S.ed = { typ: 'raus' };
-      sheet('Aus Artikelliste übernehmen', '<p class="hint">Haken setzen, was in den Rechner soll. Als Preis kommt der Abteilungspreis hinein, die anderen Preise trägst du danach selbst ein. Getränke mit Kiste werden zu zwei Artikeln: Flasche und Kiste.</p>' +
+      sheet('Aus Artikelliste übernehmen', '<p class="hint">Haken setzen, was in den Rechner soll. Als Preis (je Flasche) kommt der Abteilungspreis hinein, die anderen Preise trägst du danach selbst ein. Getränke mit Kiste erscheinen mit Flasche und Kiste in einer Karte.</p>' +
         S.cfg.arts.map(function (a) { return '<label class="sw"><span class="t">' + esc(a.name) + '<small>' + (a.typ === 'stueck' ? eur(Core.cent(a.preis)) + ' je ' + esc(a.einheit || 'Stück') : 'Flasche ' + eur(Core.cent(a.preis)) + ' · Kiste ' + eur(Core.cent(a.preis) * a.kiste)) + '</small></span><input type="checkbox" data-aus="' + esc(a.id) + '"></label>'; }).join('') +
         '<div class="reihe"><button class="btn" data-act="rArtAusGo" data-busy>Übernehmen</button></div>');
     },
@@ -3520,7 +3534,7 @@ var Core = (function () {
         if (!cb.checked) return; var a = Core.finde(S.cfg.arts, cb.getAttribute('data-aus')); if (!a) return;
         var c = Core.cent(a.preis);
         if (a.typ === 'stueck') { list.push({ n: a.name, eh: a.einheit || 'Stück', p: [null, c, null] }); n++; }
-        else { list.push({ n: a.name + ', Flasche', eh: 'Flasche', p: [null, c, null] }); list.push({ n: a.name + ', Kiste (' + a.kiste + ')', eh: 'Kiste', p: [null, c * a.kiste, null] }); n += 2; }
+        else { list.push({ n: a.name, eh: 'Flasche', ks: a.kiste, p: [null, c, null] }); n++; }
       });
       if (!n) { toast('Nichts ausgewählt', true); return; }
       rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Übernommen', mehrzahl(n, 'Artikel', 'Artikel') + ' · Preise ergänzen'); }, function () {});

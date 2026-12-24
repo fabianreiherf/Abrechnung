@@ -483,7 +483,19 @@ var Core = (function () {
   var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
   function rechStand(cfg) {
     var r = cfg.rech || {};
-    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: Array.isArray(r.arts) ? r.arts : [] };
+    var arts = (Array.isArray(r.arts) ? r.arts : []).map(function (x) { return x; }), out = [];
+    /* früher übernommene Paare „Name, Flasche“ und „Name, Kiste (24)“ werden zu einem Artikel mit Flasche und Kiste */
+    arts.forEach(function (x) {
+      var m = /^(.*), Kiste \((\d+)\)$/.exec(x.n || '');
+      if (m && x.eh === 'Kiste') {
+        for (var i = 0; i < out.length; i++) if (out[i].n === m[1] + ', Flasche' && !out[i].ks) { out[i] = { id: out[i].id, n: m[1], eh: 'Flasche', ks: +m[2], p: out[i].p }; return; }
+        out.push({ id: x.id, n: m[1], eh: 'Flasche', ks: +m[2], p: (x.p || []).map(function (v) { return v == null ? null : Math.round(v / +m[2]); }) });
+        return;
+      }
+      out.push(x);
+    });
+    out.forEach(function (x) { var m = /^(.*), Flasche$/.exec(x.n || ''); if (m && !x.ks) { var k = out.filter(function (y) { return y.ks && y.n === m[1]; })[0]; if (k) x.skip = 1; } });
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: out.filter(function (x) { return !x.skip; }) };
   }
   function rechNormal(d) {
     d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
@@ -491,7 +503,8 @@ var Core = (function () {
       var n = str(x.n, 40); if (!n) return;
       var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
       var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
-      arts.push({ id: id, n: n, eh: str(x.eh, 14) || 'Stück', p: p });
+      var ks = Math.max(0, Math.min(999, Math.round(Number(x.ks)) || 0));
+      arts.push({ id: id, n: n, eh: ks ? 'Flasche' : (str(x.eh, 14) || 'Stück'), ks: ks, p: p });
     });
     return { pa: pa, arts: arts };
   }
@@ -615,7 +628,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 23;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 24;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
