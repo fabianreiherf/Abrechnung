@@ -1270,7 +1270,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 25;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 26;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -3108,11 +3108,12 @@ var Core = (function () {
   function sheetArt(id) {
     var a = id ? Core.finde(S.cfg.arts, id) : { name: '', sorten: '', preis: 1, kiste: 24, rt: 'pct', rv: 10, aktiv: true, typ: 'kiste' };
     var atyp = a.typ === 'stueck' ? 'stueck' : 'kiste';
-    S.ed = { typ: 'art', id: id || null, rt: atyp === 'stueck' ? 'pct' : (a.rt || 'none'), atyp: atyp };
+    S.ed = { typ: 'art', id: id || null, rt: atyp === 'stueck' ? 'pct' : (a.rt || 'none'), atyp: atyp, pe: 'flasche' };
     sheet(id ? 'Artikel bearbeiten' : 'Neuer Artikel',
       '<div class="feld"><span>Art</span><div class="seg">' + segBtn('atyp', 'kiste', atyp, 'Getränk mit Kiste') + segBtn('atyp', 'stueck', atyp, 'Normaler Artikel') + '</div></div>' +
       '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.name) + '" maxlength="40" placeholder="Bier 0,33 l" autocomplete="off"></label>' +
       '<label class="feld"><span id="sortenLabel"></span><input data-f="sorten" value="' + esc(a.sorten || '') + '" maxlength="120" autocomplete="off"></label>' +
+      '<div class="feld" id="peFeld"><span>Preis eingeben für</span><div class="seg">' + segBtn('pe', 'flasche', 'flasche', 'Eine Flasche') + segBtn('pe', 'kiste', 'flasche', 'Eine Kiste') + '</div></div>' +
       '<div class="zwei"><label class="feld"><span id="preisLabel"></span><input data-f="preis" data-in="artRechnen" value="' + euroFeld(a.preis) + '" inputmode="decimal"></label>' +
       '<label class="feld" id="kisteFeld"><span>Flaschen je Kiste</span><input data-f="kiste" data-in="artRechnen" value="' + (a.kiste || 24) + '" inputmode="numeric"></label>' +
       '<div id="ehFeld">' + ehWahl(a.einheit || 'Stück') + '</div></div>' +
@@ -3138,15 +3139,16 @@ var Core = (function () {
   function feldZahl(sel) { var el = $('#sheet [data-f="' + sel + '"]'); return el ? Number(String(el.value).replace(',', '.').replace(/[^\d.]/g, '')) || 0 : 0; }
   function artRechnen() {
     if (!S.ed || S.ed.typ !== 'art') return;
-    var st = S.ed.atyp === 'stueck', rt = S.ed.rt, pr = Core.cent(feldZahl('preis')), ks = Math.round(feldZahl('kiste')) || 1, rv = feldZahl('rv');
+    var st = S.ed.atyp === 'stueck', rt = S.ed.rt, ks = Math.round(feldZahl('kiste')) || 1, rv = feldZahl('rv'), pk = !st && S.ed.pe === 'kiste', eing = feldZahl('preis'), pr = Core.cent(pk ? eing / ks : eing);
+    $('#peFeld').hidden = st;
     $('#kisteFeld').hidden = st; $('#rabFeld').hidden = st; $('#ehFeld').hidden = !st;
     $('#sortenLabel').textContent = st ? 'Beschreibung (steht klein darunter)' : 'Sorten (stehen klein darunter)';
-    $('#preisLabel').textContent = st ? 'Preis (€)' : 'Preis je Flasche (€)';
+    $('#preisLabel').textContent = st ? 'Preis (€)' : pk ? 'Preis je Kiste (€)' : 'Preis je Flasche (€)';
     $('#sheet [data-f="name"]').placeholder = st ? 'Bratwurst' : 'Bier 0,33 l';
     $('#rvFeld').hidden = st || rt === 'none';
     $('#rvLabel').textContent = rt === 'pct' ? 'Rabatt in Prozent' : rt === 'abs' ? 'Abzug je Kiste (€)' : 'Fester Kistenpreis (€)';
     var voll = pr * ks, rab = Core.kistenRabatt(pr, ks, rt, rv);
-    $('#artInfo').textContent = st ? 'Wird einzeln gezählt, ohne Kiste und ohne Rabatt: ' + eur(pr) + ' je ' + (feld('einheit') || 'Stück') : 'Kiste regulär ' + eur(voll) + (rab > 0 ? ' · mit Rabatt ' + eur(voll - rab) + ' (' + eur(rab) + ' gespart)' : ' · ohne Rabatt');
+    $('#artInfo').textContent = st ? 'Wird einzeln gezählt, ohne Kiste und ohne Rabatt: ' + eur(pr) + ' je ' + (feld('einheit') || 'Stück') : (pk ? 'Eine Flasche kostet ' + eur(pr) + (voll !== Core.cent(eing) ? ' (auf den Cent gerundet, die Kiste kostet dann ' + eur(voll) + ' statt ' + eur(Core.cent(eing)) + ')' : '') + ' · ' : '') + 'Kiste regulär ' + eur(voll) + (rab > 0 ? ' · mit Rabatt ' + eur(voll - rab) + ' (' + eur(rab) + ' gespart)' : ' · ohne Rabatt');
   }
   function sheetDept(id) {
     var d = id ? Core.finde(S.cfg.depts, id) : { name: '', modus: 'tag', rabatt: true, mails: [], leute: [], aktiv: true };
@@ -3519,7 +3521,8 @@ var Core = (function () {
     sendenJetzt: function (b) { sendenJetzt(b.getAttribute('data-ids').split(',')); },
 
     seg: function (b) {
-      var fname = b.getAttribute('data-f'); S.ed[fname] = b.getAttribute('data-v');
+      var fname = b.getAttribute('data-f'), vorher = S.ed[fname]; S.ed[fname] = b.getAttribute('data-v');
+      if (fname === 'pe' && S.ed.typ === 'art' && vorher !== S.ed.pe) { var pf = $('#sheet [data-f="preis"]'), kk = Math.round(feldZahl('kiste')) || 1, w = feldZahl('preis'); pf.value = euroFeld(S.ed.pe === 'kiste' ? Math.round(w * kk * 100) / 100 : Math.round(w / kk * 100) / 100); }
       $$('[data-act="seg"][data-f="' + fname + '"]', b.parentNode).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
       if (S.ed.typ === 'art') { if (fname === 'rt') { var rv = $('#sheet [data-f="rv"]'); if (!Number(String(rv.value).replace(',', '.'))) rv.value = S.ed.rt === 'pct' ? '10' : ''; } artRechnen(); if ($('#rzRest')) rzUi(); }
       if (S.ed.typ === 'dept') deptModus();
@@ -3583,7 +3586,7 @@ var Core = (function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
       var st = S.ed.atyp === 'stueck';
       if (st && conn && S.skript < 7) { sheetSkriptAlt('Dein Google-Skript ist älter als die App und kennt normale Artikel noch nicht.'); return; }
-      var neu = { id: S.ed.id || undefined, name: name, sorten: feld('sorten'), preis: feldZahl('preis'), typ: st ? 'stueck' : 'kiste', einheit: st ? (feld('einheit') || 'Stück') : '', kiste: st ? 0 : (Math.round(feldZahl('kiste')) || 1), rt: st ? 'none' : S.ed.rt, rv: st ? 0 : feldZahl('rv'), aktiv: feld('aktiv') };
+      var neu = { id: S.ed.id || undefined, name: name, sorten: feld('sorten'), preis: (!st && S.ed.pe === 'kiste') ? Math.round(feldZahl('preis') / (Math.round(feldZahl('kiste')) || 1) * 100) / 100 : feldZahl('preis'), typ: st ? 'stueck' : 'kiste', einheit: st ? (feld('einheit') || 'Stück') : '', kiste: st ? 0 : (Math.round(feldZahl('kiste')) || 1), rt: st ? 'none' : S.ed.rt, rv: st ? 0 : feldZahl('rv'), aktiv: feld('aktiv') };
       var list = S.cfg.arts.map(function (a) { return a.id === S.ed.id ? neu : a; }); if (!S.ed.id) list.push(neu);
       var pos = Math.max(1, Math.min(list.length, Math.round(Number(feld('pos'))) || list.length));
       list.splice(list.indexOf(neu), 1); list.splice(pos - 1, 0, neu);
