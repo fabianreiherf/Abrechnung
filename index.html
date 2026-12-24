@@ -549,6 +549,17 @@ a.btn { text-decoration: none; }
 .xr .mini { justify-self: end; }
 .xz select, #ehSel { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.05); color: inherit; padding: 0 8px; font: inherit; font-size: 16px; }
 
+/* ---------- Rechner ---------- */
+.kachel.rechner { background: linear-gradient(135deg, #0f766e, #14958a); color: #fff; box-shadow: 0 8px 22px rgba(15,118,110,.35); }
+.kachel.rechner small { color: rgba(255,255,255,.85); }
+.kachel.rechner svg { stroke: #fff; }
+.rcseg { margin-bottom: 12px; }
+.rcpa { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2, rgba(127,127,127,.08)); color: inherit; font: inherit; font-size: .92rem; text-align: left; }
+.rcpa i { font-style: normal; color: var(--accent-2); font-weight: 700; font-size: .82rem; }
+.rcpa.abw { border-color: #0f766e; background: rgba(15,118,110,.12); }
+.rcpa.kein { border-color: #c0392b; background: rgba(192,57,43,.12); }
+.rcbar .btn { white-space: nowrap; }
+
 </style>
 </head>
 <body>
@@ -999,7 +1010,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Flasche', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -1061,15 +1072,15 @@ var Core = (function () {
   function rechte(r) {
     r = r || {};
     var ein = r.ein === true ? true : (Array.isArray(r.ein) ? r.ein.map(function (x) { return str(x, 40); }) : []);
-    return { ein: ein, abr: !!r.abr, verw: !!r.verw, admin: !!r.admin, frei: !!r.frei };
+    return { ein: ein, abr: !!r.abr, verw: !!r.verw, admin: !!r.admin, frei: !!r.frei, rech: !!r.rech };
   }
   function erstesWort(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
   function werBin(cfg, key, adminKey) {
     if (!key) return null;
-    if (adminKey && key === adminKey) return { id: 'admin', name: cfg.set.admin || 'Admin', hallo: erstesWort(cfg.set.admin || ''), r: { ein: true, abr: true, verw: true, admin: true, frei: true }, haupt: true };
+    if (adminKey && key === adminKey) return { id: 'admin', name: cfg.set.admin || 'Admin', hallo: erstesWort(cfg.set.admin || ''), r: { ein: true, abr: true, verw: true, admin: true, frei: true, rech: true }, haupt: true };
     for (var i = 0; i < cfg.pers.length; i++) {
       var p = cfg.pers[i];
-      if (p.tok === key && !p.gesperrt) { var r = rechte(p.r); if (r.admin) { r.ein = true; r.abr = true; r.verw = true; r.frei = true; } return { id: p.id, name: p.name, hallo: p.hallo || erstesWort(p.name), r: r }; }
+      if (p.tok === key && !p.gesperrt) { var r = rechte(p.r); if (r.admin) { r.ein = true; r.abr = true; r.verw = true; r.frei = true; r.rech = true; } return { id: p.id, name: p.name, hallo: p.hallo || erstesWort(p.name), r: r }; }
     }
     return null;
   }
@@ -1092,9 +1103,27 @@ var Core = (function () {
     });
     if (me.r.admin) { out.storno = cfg.storno || {}; out.pers = nachSort(cfg.pers); out.set.admin = cfg.set.admin; out.set.kopie = cfg.set.kopie || []; }
     if (me.r.admin) out.set.freiMail = cfg.set.freiMail || [];
+    if (me.r.admin || me.r.rech) out.rech = rechStand(cfg);
     /* Entwürfe für freie Abrechnungen: Admins und „Abrechnen“ sehen alle, andere nur ihre eigenen */
     out.freiEntw = (cfg.freiEntw || []).filter(function (x) { return voll || x.byId === me.id; });
     return out;
+  }
+
+  /* ---------- Rechner: eigene Artikel mit mehreren Preisarten (nichts davon wird abgerechnet) ---------- */
+  var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
+  function rechStand(cfg) {
+    var r = cfg.rech || {};
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: Array.isArray(r.arts) ? r.arts : [] };
+  }
+  function rechNormal(d) {
+    d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
+    (Array.isArray(d.arts) ? d.arts : []).slice(0, 150).forEach(function (x) {
+      var n = str(x.n, 40); if (!n) return;
+      var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
+      var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
+      arts.push({ id: id, n: n, eh: str(x.eh, 14) || 'Stück', p: p });
+    });
+    return { pa: pa, arts: arts };
   }
 
   /* ---------- Rabatt je Kiste in Cent ---------- */
@@ -1216,7 +1245,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 22;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 23;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -1372,6 +1401,12 @@ var Core = (function () {
       });
       if (!neu.length) return { ok: false, error: 'Mindestens ein Artikel muss bleiben.' };
       cfg.arts = neu; io.saveCfg(cfg);
+      return antwort({});
+    }
+
+    if (a === 'rech') {
+      if (!me.r.admin) return { ok: false, error: 'Das darf nur ein Admin.' };
+      cfg.rech = rechNormal(req.data); io.saveCfg(cfg);
       return antwort({});
     }
 
@@ -1891,11 +1926,11 @@ var Core = (function () {
   });
 
   /* ---------- Aufbau ---------- */
-  function rechte() { var r = (S.me && S.me.r) || {}, adm = !!r.admin; return { ein: S.me ? Core.darfIrgendEin(S.me) : false, abr: adm, verw: adm, admin: adm, frei: adm || !!r.frei }; }
+  function rechte() { var r = (S.me && S.me.r) || {}, adm = !!r.admin; return { ein: S.me ? Core.darfIrgendEin(S.me) : false, abr: adm, verw: adm, admin: adm, frei: adm || !!r.frei, rech: adm || !!r.rech }; }
   /* Seiten: start → dept (Eintragen) oder → admin (Zahnrad, nur für Admins) → abr / arts / depts / pers / set */
-  var TITEL = { admin: 'Einstellungen', stat: 'Statistik', frei: 'Freie Abrechnung', archiv: 'Versendete Abrechnungen', abr: 'Abrechnung', arts: 'Artikel und Preise', depts: 'Abteilungen', pers: 'Personen und Rechte', set: 'Sonstiges' };
-  var BRAUCHT = { abr: 'abr', archiv: 'abr', stat: 'abr', arts: 'verw', depts: 'verw', pers: 'admin', set: 'admin' };
-  function tiefe(sc) { return sc === 'start' ? 0 : (sc === 'dept' || sc === 'admin' || sc === 'frei') ? 1 : 2; }
+  var TITEL = { admin: 'Einstellungen', stat: 'Statistik', frei: 'Freie Abrechnung', rech: 'Rechner', rarts: 'Rechner-Artikel', archiv: 'Versendete Abrechnungen', abr: 'Abrechnung', arts: 'Artikel und Preise', depts: 'Abteilungen', pers: 'Personen und Rechte', set: 'Sonstiges' };
+  var BRAUCHT = { abr: 'abr', archiv: 'abr', stat: 'abr', arts: 'verw', depts: 'verw', pers: 'admin', set: 'admin', rarts: 'admin' };
+  function tiefe(sc) { return sc === 'start' ? 0 : (sc === 'dept' || sc === 'admin' || sc === 'frei' || sc === 'rech') ? 1 : 2; }
   function eltern(sc) { return tiefe(sc) === 2 ? 'admin' : 'start'; }
   var histOk = true;
   function geh(sc) { S.screen = sc; try { history.pushState({ s: sc }, ''); } catch (e) { histOk = false; } render(); window.scrollTo(0, 0); }
@@ -1921,8 +1956,9 @@ var Core = (function () {
     }
     if (!S.cfg) { $('#demo').hidden = true; setzKopf('marke', marke(false)); S.letzter = null; view.innerHTML = S.startFehler ? '<section class="card"><div class="title">Keine Verbindung</div><p class="hint">' + esc(S.startFehler) + '</p><button class="btn" data-act="neuLaden">Noch einmal versuchen</button></section>' : '<p class="note">Lade …</p>'; return; }
     var r = rechte(), sc = S.screen;
-    if (sc !== 'start' && sc !== 'dept' && sc !== 'frei' && !S.offen) sc = 'start';
+    if (sc !== 'start' && sc !== 'dept' && sc !== 'frei' && sc !== 'rech' && !S.offen) sc = 'start';
     if (sc === 'frei' && !r.frei) sc = 'start';
+    if (sc === 'rech' && !r.rech) sc = 'start';
     if (BRAUCHT[sc] && !r[BRAUCHT[sc]]) sc = 'admin';
     if (sc === 'admin' && !(r.abr || r.verw || r.admin)) sc = 'start';
     if (sc === 'dept' && !aktDept()) sc = 'start';
@@ -1940,14 +1976,15 @@ var Core = (function () {
     }
     if (sc === 'dept') { sumUpd(); xAlleAnzeigen('d'); }
     if (sc === 'frei') { frUpd(); xAlleAnzeigen('f'); }
+    if (sc === 'rech') { rcUpd(); xAlleAnzeigen('r'); }
     S.neu = null;
     zeigBusy();
   }
-  function seiteHtml(sc) { return sc === 'start' ? vStart() : sc === 'dept' ? vDept() : sc === 'frei' ? vFrei() : sc === 'admin' ? vAdmin() : sc === 'abr' ? vAbr() : sc === 'archiv' ? vArchiv() : sc === 'stat' ? vStat() : vVerw(sc); }
+  function seiteHtml(sc) { return sc === 'start' ? vStart() : sc === 'dept' ? vDept() : sc === 'frei' ? vFrei() : sc === 'rech' ? vRech() : sc === 'admin' ? vAdmin() : sc === 'abr' ? vAbr() : sc === 'archiv' ? vArchiv() : sc === 'stat' ? vStat() : vVerw(sc); }
   /* Neue Daten im Hintergrund: nur die Teile austauschen, die sich wirklich geändert haben – ohne Animation, ohne Eingaben zu stören */
   function leise() {
     var sc = S.sperre ? null : S.screen;
-    if (sc === 'frei') { zeigBusy(); return; }
+    if (sc === 'frei' || sc === 'rech') { zeigBusy(); return; }
     if (!sc || sc !== S.letzter || !view.children.length || view.className) { render(); return; }
     var tmp = document.createElement('div');
     tmp.innerHTML = seiteHtml(sc);
@@ -1999,11 +2036,11 @@ var Core = (function () {
   }
   function vStart() {
     var depts = meineDepts(), r = rechte();
-    if (!depts.length && !r.frei) return hallo() + '<section class="card"><p class="empty">' + 'Für dich ist hier noch nichts freigegeben. Frag den Admin.' + '</p></section>';
+    if (!depts.length && !r.frei && !r.rech) return hallo() + '<section class="card"><p class="empty">' + 'Für dich ist hier noch nichts freigegeben. Frag den Admin.' + '</p></section>';
     var fd = r.frei ? frEntwurf() : null;
     return hallo() + erinnerung() + freigabeKarte() + (depts.length ? '<p class="frage">Für wen trägst du ein?</p>' : '') + '<div class="kacheln">' + depts.map(function (d, i) {
       return '<button class="kachel" type="button" style="--i:' + i + '" data-act="oeffne" data-id="' + esc(d.id) + '"><span class="kt"><b>' + esc(d.name) + '</b></span>' + I.r + '</button>';
-    }).join('') + (r.frei ? '<button class="kachel frei" type="button" style="--i:' + depts.length + '" data-act="freiAuf"><span class="kt"><b>+ Freie Abrechnung</b><small>' + (fd ? 'In Arbeit: ' + esc(fd.name.trim() || 'ohne Namen') + (r.admin && entwuerfe().length ? ' · ' + entwuerfe().length + ' offen' : '') : r.admin && entwuerfe().length ? entwuerfe().length + ' offen · Neue oder gespeicherte öffnen' : r.admin ? 'Eigener Name, sofort senden oder exportieren' : 'Du speicherst sie, ein Admin sendet sie') + '</small></span>' + I.r + '</button>' : '') + '</div>' + meineEntwuerfe();
+    }).join('') + (r.frei ? '<button class="kachel frei" type="button" style="--i:' + depts.length + '" data-act="freiAuf"><span class="kt"><b>+ Freie Abrechnung</b><small>' + (fd ? 'In Arbeit: ' + esc(fd.name.trim() || 'ohne Namen') + (r.admin && entwuerfe().length ? ' · ' + entwuerfe().length + ' offen' : '') : r.admin && entwuerfe().length ? entwuerfe().length + ' offen · Neue oder gespeicherte öffnen' : r.admin ? 'Eigener Name, sofort senden oder exportieren' : 'Du speicherst sie, ein Admin sendet sie') + '</small></span>' + I.r + '</button>' : '') + (r.rech ? '<button class="kachel rechner" type="button" style="--i:' + (depts.length + 1) + '" data-act="rechAuf"><span class="kt"><b>Rechner</b><small>Schnell zusammenrechnen, ohne Abrechnung</small></span>' + I.r + '</button>' : '') + '</div>' + meineEntwuerfe();
   }
   /* ---- Freie Abrechnungen von Personen: Entwürfe ---- */
   function entwuerfe() { return (S.cfg && S.cfg.freiEntw) || []; }
@@ -2033,7 +2070,7 @@ var Core = (function () {
     var r = rechte(), m = [];
     if (r.abr) { m.push(['abr', 'Abrechnung', 'Monat ansehen und per Mail senden']); m.push(['archiv', 'Versendete Abrechnungen', 'Alle verschickten PDFs, auch die freien']); m.push(['stat', 'Statistik', 'Wie viel jede Abteilung verzehrt hat, mit PDF']); }
     if (r.verw) { m.push(['arts', 'Artikel und Preise', 'Getränke, Preise, Kistenrabatt']); m.push(['depts', 'Abteilungen', 'Namen, E-Mail-Adressen, Spieler']); }
-    if (r.admin) { m.push(['pers', 'Personen und Rechte', 'Wer ist Admin, wer darf wo eintragen']); m.push(['set', 'Sonstiges', 'Hinweistext, Kopie der Mails']); }
+    if (r.admin) { m.push(['pers', 'Personen und Rechte', 'Wer ist Admin, wer darf wo eintragen']); m.push(['rarts', 'Rechner-Artikel', 'Artikel und Preise für den Rechner']); m.push(['set', 'Sonstiges', 'Hinweistext, Kopie der Mails']); }
     return '<div class="kacheln">' + m.map(function (x, i) {
       return '<button class="kachel" type="button" style="--i:' + i + '" data-act="menu" data-s="' + x[0] + '"><span class="kt"><b>' + x[1] + '</b><small>' + x[2] + '</small></span>' + I.r + '</button>';
     }).join('') + '<button class="kachel" type="button" style="--i:' + m.length + '" data-act="ich"><span class="kt"><b>Zugang</b><small>' + esc(conn ? 'Angemeldet als ' + S.me.name : 'Vorschau, noch nicht verbunden') + '</small></span>' + I.r + '</button></div>';
@@ -2041,6 +2078,70 @@ var Core = (function () {
   function ladeKarte(m) {
     if (S.fehler[m]) return '<section class="card"><p class="hint">' + esc(S.fehler[m]) + '</p><button class="btn hell" data-act="nochmal" data-m="' + m + '">Noch einmal versuchen</button></section>';
     return '<p class="note">Lade ' + esc(monatText(m)) + ' …</p>';
+  }
+
+  /* ================= Rechner (rechnet nur, speichert nichts) ================= */
+  function rc() { return S.rc || (S.rc = { pa: 1, ov: {}, q: {} }); }
+  function rcR() { var R = (S.cfg && S.cfg.rech) || {}; return { pa: R.pa && R.pa.length === 3 ? R.pa : ['Einkauf', 'Abteilung', 'Spieltag'], arts: R.arts || [] }; }
+  function rcArts() {
+    var R = rcR(), c = rc();
+    return R.arts.map(function (x) {
+      var pi = c.ov[x.id] == null ? c.pa : c.ov[x.id], v = x.p && x.p[pi];
+      return { id: x.id, name: x.n, typ: 'stueck', einheit: x.eh, sorten: '', preis: (v || 0) / 100, kein: v == null, pi: pi, pr: v == null ? 0 : v, abw: c.ov[x.id] != null };
+    });
+  }
+  function rcKarte(a, i) {
+    var h = artKarte('r', a, i, rc().q[a.id] || {}, false, false), R = rcR();
+    var pa = '<button type="button" class="rcpa' + (a.kein ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + (a.kein ? ' · kein Preis eingetragen' : ' · ' + eur(a.pr)) + '</span><i>Preis ändern</i></button>';
+    var k = h.lastIndexOf('<div class="zus"'); return h.slice(0, k) + pa + h.slice(k);
+  }
+  function vRech() {
+    var R = rcR(), c = rc(), arts = rcArts();
+    var h = '<p class="frage">Welcher Preis?</p><div class="seg rcseg">' + R.pa.map(function (n, i) { return '<button type="button" data-act="rcPa" data-v="' + i + '" aria-pressed="' + (c.pa === i) + '">' + esc(n) + '</button>'; }).join('') + '</div>';
+    if (!arts.length) h += '<section class="card"><p class="hint">Noch keine Rechner-Artikel angelegt.' + (rechte().admin ? ' Du findest sie unter Zahnrad → Rechner-Artikel.' : ' Ein Admin legt sie in den Einstellungen an.') + '</p></section>';
+    h += '<div class="gks">' + arts.map(rcKarte).join('') + xKarte('r') + '</div>';
+    return h + '<div class="bar gross rcbar" id="rcBar"><div class="txt"><small id="rcS"></small><b class="num" id="rcB">0,00 €</b></div><button class="btn hell" data-act="rcReset" type="button">Zurücksetzen</button></div>';
+  }
+  function rcUpd(live) {
+    var el = $('#rcB'); if (!el) return;
+    var q = rc().q, sum = 0, n = 0, ohne = 0;
+    rcArts().forEach(function (a) {
+      var x = q[a.id] || {}, f = x.f || 0, b = a.kein ? 0 : Math.round(f * a.pr);
+      sum += b; if (f) { n++; if (a.kein) ohne++; }
+      gkStand(view, a, x, b, live);
+    });
+    (q._x || []).forEach(function (x) { var pr = xCent(x.p), eh = x.eh || 'Stück', f = Core.dez(eh) ? Math.round(zn(x.f) * 100) / 100 : Math.round(zn(x.f)); if (pr && f > 0) { sum += Math.round(pr * f); n++; } });
+    zaehl(el, sum, live);
+    $('#rcS').textContent = (n ? mehrzahl(n, 'Position', 'Positionen') : 'Tippe auf + oder auf die Zahl') + (ohne ? ' · ' + ohne + ' ohne Preis, nicht mitgerechnet' : '');
+    var bar = $('#rcBar'); if (live && !ruhig && bar) { bar.classList.remove('wipp'); void bar.offsetWidth; bar.classList.add('wipp'); }
+  }
+  function rcSpeichern(data, ok) { return tu(api('rech', { data: data }), ok); }
+  function rcEuro(c) { return c == null ? '–' : eur(c); }
+  function vRartsListe() {
+    var R = rcR();
+    return '<section class="card"><div class="head"><div class="title">Rechner-Artikel</div></div><div class="reihe"><button class="btn hell klein" data-act="rArtAus">Aus Artikelliste</button><button class="btn klein" data-act="rArtNeu">+ Neuer Artikel</button></div><div class="list">' +
+      (R.arts.length ? R.arts.map(function (a, i, alle) {
+        return '<div class="row"><button class="rowmain" type="button" data-act="rArt" data-id="' + esc(a.id) + '"><div class="mid"><b>' + esc(a.n) + '</b><small>' + R.pa.map(function (n, k) { return esc(n) + ' ' + rcEuro(a.p[k]); }).join(' · ') + ' · je ' + esc(a.eh) + '</small></div></button>' +
+          '<button class="mini" type="button" data-act="rArtHoch" data-id="' + esc(a.id) + '" aria-label="Nach oben"' + (i === 0 ? ' disabled' : '') + '>' + I.hoch + '</button>' +
+          '<button class="mini" type="button" data-act="rArtRunter" data-id="' + esc(a.id) + '" aria-label="Nach unten"' + (i === alle.length - 1 ? ' disabled' : '') + '>' + I.runter + '</button></div>';
+      }).join('') : '<p class="hint">Noch keine Artikel. Übernimm welche aus deiner Artikelliste oder lege neue an.</p>') +
+      '</div><p class="hint">Diese Liste gehört nur dem Rechner. Preise hier ändern nichts an den Abteilungen und umgekehrt.</p></section>' +
+      '<section class="card"><div class="title">Preisarten</div><p class="hint">' + R.pa.map(esc).join(' · ') + '</p><button class="btn hell klein" data-act="rPaEd">Umbenennen</button></section>';
+  }
+  function rcSchieben(id, n) {
+    var R = rcR(), list = R.arts.slice(), i = list.map(function (a) { return a.id; }).indexOf(id), j = i + n;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    var t = list[i]; list[i] = list[j]; list[j] = t;
+    rcSpeichern({ pa: R.pa, arts: list }).then(function () { render(); }, function () {});
+  }
+  function sheetRArt(id) {
+    var R = rcR(), a = id ? Core.finde(R.arts, id) : { n: '', eh: 'Stück', p: [null, null, null] };
+    S.ed = { typ: 'rart', id: id || null };
+    sheet(id ? 'Rechner-Artikel' : 'Neuer Rechner-Artikel',
+      '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.n) + '" maxlength="40" autocomplete="off" placeholder="z. B. Bier 0,33 l"></label>' +
+      ehWahl(a.eh || 'Stück') +
+      R.pa.map(function (n, k) { return '<label class="feld"><span>' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="p' + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (a.p[k] == null ? '' : euroFeld(a.p[k] / 100)) + '"></label>'; }).join('') +
+      '<div class="reihe">' + (id ? '<button class="btn rot" data-act="rArtWeg" data-busy>Löschen</button>' : '') + '<button class="btn" data-act="rArtSpeichern" data-busy>Speichern</button></div>');
   }
 
   /* ================= Eintragen ================= */
@@ -2133,9 +2234,9 @@ var Core = (function () {
   }
   /* ---- Eigener Artikel: Name, Preis und Anzahl nur für diesen Eintrag ---- */
   function xCent(p) { var v = parseFloat(String(p == null ? '' : p).replace(/[\s€]/g, '').replace(',', '.')); if (!isFinite(v)) return 0; v = Math.round(v * 100); return Math.abs(v) > 1000000 ? 0 : v; }
-  function xQ(ctx) { return ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : S.pq; }
+  function xQ(ctx) { return ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : ctx === 'r' ? rc().q : S.pq; }
   function xListe(q) { if (!q._x || !q._x.length) q._x = [{ n: '', p: '', f: '', eh: 'Stück' }]; return q._x; }
-  function xUpd(ctx, live) { if (ctx === 'd') sumUpd(live); else if (ctx === 'f') frUpd(live); else if (ctx === 'e') eUpd(live); else pSumUpd(live); }
+  function xUpd(ctx, live) { if (ctx === 'd') sumUpd(live); else if (ctx === 'f') frUpd(live); else if (ctx === 'e') eUpd(live); else if (ctx === 'r') rcUpd(live); else pSumUpd(live); }
   function xLaden(q, items) {
     (items || []).forEach(function (it) { if (it.x) (q._x = q._x || []).push({ n: it.n, p: (it.pr / 100).toFixed(2).replace('.', ','), f: zf(it.f), eh: it.eh || 'Stück' }); });
   }
@@ -2154,7 +2255,7 @@ var Core = (function () {
   }
   function xKarte(ctx) {
     var l = xListe(xQ(ctx));
-    return '<section class="gk gk-x xk" data-xk="' + ctx + '"><div class="gk-kopf"><div class="gk-t"><h2>Eigener Artikel</h2><p>Nur für diesen Eintrag, steht auf der Rechnung. Ein Minus-Preis zieht etwas ab.</p></div></div>' +
+    return '<section class="gk gk-x xk" data-xk="' + ctx + '"><div class="gk-kopf"><div class="gk-t"><h2>Eigener Artikel</h2><p>' + (ctx === 'r' ? 'Wird nirgends gespeichert. Ein Minus-Preis zieht etwas ab.' : 'Nur für diesen Eintrag, steht auf der Rechnung. Ein Minus-Preis zieht etwas ab.') + '</p></div></div>' +
       l.map(function (x, i) { return xZeile(ctx, x, i, l.length > 1); }).join('') +
       '<button class="btn hell klein" type="button" data-act="xPlus" data-ctx="' + ctx + '">+ Weitere Zeile</button></section>';
   }
@@ -2933,6 +3034,8 @@ var Core = (function () {
           '<button class="mini" type="button" data-act="artHoch" data-id="' + esc(a.id) + '" aria-label="Nach oben"' + (i === 0 ? ' disabled' : '') + '>' + I.hoch + '</button>' +
           '<button class="mini" type="button" data-act="artRunter" data-id="' + esc(a.id) + '" aria-label="Nach unten"' + (i === alle.length - 1 ? ' disabled' : '') + '>' + I.runter + '</button></div>';
       }).join('') + '</div><p class="hint">Mit den Pfeilen bestimmst du die Reihenfolge, in der die Getränke beim Eintragen erscheinen. Preisänderungen gelten für neue Einträge. Was schon eingetragen ist, behält den Preis von damals.</p></section>';
+    } else if (vt === 'rarts') {
+      h += vRartsListe();
     } else if (vt === 'depts') {
       h += '<section class="card"><div class="head"><div class="title">Abteilungen</div><button class="btn klein" data-act="deptNeu">+ Abteilung</button></div><div class="list">' + S.cfg.depts.map(function (d) {
         var n = (d.mails || []).length;
@@ -2990,6 +3093,7 @@ var Core = (function () {
   }
   function feldZahl(sel) { var el = $('#sheet [data-f="' + sel + '"]'); return el ? Number(String(el.value).replace(',', '.').replace(/[^\d.]/g, '')) || 0 : 0; }
   function artRechnen() {
+    if (!S.ed || S.ed.typ !== 'art') return;
     var st = S.ed.atyp === 'stueck', rt = S.ed.rt, pr = Core.cent(feldZahl('preis')), ks = Math.round(feldZahl('kiste')) || 1, rv = feldZahl('rv');
     $('#kisteFeld').hidden = st; $('#rabFeld').hidden = st; $('#ehFeld').hidden = !st;
     $('#sortenLabel').textContent = st ? 'Beschreibung (steht klein darunter)' : 'Sorten (stehen klein darunter)';
@@ -3044,11 +3148,12 @@ var Core = (function () {
       '<div id="einWahl">' + S.cfg.depts.map(function (d) { return '<label class="sw"><span class="t">' + esc(d.name) + '</span><input type="checkbox" data-dept="' + esc(d.id) + '"' + (Array.isArray(r.ein) && r.ein.indexOf(d.id) >= 0 ? ' checked' : '') + '></label>'; }).join('') + '</div>' +
       '</div>' +
       '<label class="sw" id="persFrei"><span class="t">Freie Abrechnung erstellen<small>Darf sie nur als Entwurf speichern. Ein Admin sendet sie.</small></span><input type="checkbox" data-f="frei"' + (r.frei ? ' checked' : '') + '></label>' +
+      '<label class="sw" id="persRech"><span class="t">Rechner<small>Darf den Rechner auf der Startseite benutzen. Die Artikel pflegt ein Admin.</small></span><input type="checkbox" data-f="rech"' + (r.rech ? ' checked' : '') + '></label>' +
       (id ? '<label class="sw"><span class="t">Gesperrt<small>Der Link funktioniert nicht mehr, die Person bleibt in der Liste</small></span><input type="checkbox" data-f="gesperrt"' + (p.gesperrt ? ' checked' : '') + '></label>' : '') +
       '<div class="reihe">' + (id ? '<button class="btn rot" data-act="persWeg" data-busy>Löschen</button>' : '') + '<button class="btn" data-act="persSpeichern" data-busy>' + (id ? 'Speichern' : 'Speichern und Link zeigen') + '</button></div>');
     persUi();
   }
-  function persUi() { var adm = $('#sheet [data-f="admin"]').checked; $('#persRechte').hidden = adm; $('#persFrei').hidden = adm; $('#einWahl').hidden = S.ed.ein !== 'wahl'; }
+  function persUi() { var adm = $('#sheet [data-f="admin"]').checked; $('#persRechte').hidden = adm; $('#persFrei').hidden = adm; $('#persRech').hidden = adm; $('#einWahl').hidden = S.ed.ein !== 'wahl'; }
 
   /* ---------- Konto und Verbindung ---------- */
   function sheetKonto() {
@@ -3121,13 +3226,13 @@ var Core = (function () {
 
   /* ---------- Bedienung ---------- */
   function mengeSetzen(step, wert, still) {
-    var ctx = step.getAttribute('data-ctx'), art = step.getAttribute('data-art'), fld = step.getAttribute('data-fld'), q = ctx === 'd' ? S.draft : ctx === 'f' ? fr().q : ctx === 'e' ? S.eq : S.pq;
+    var ctx = step.getAttribute('data-ctx'), art = step.getAttribute('data-art'), fld = step.getAttribute('data-fld'), q = xQ(ctx);
     var dz = step.getAttribute('data-dez'); wert = Math.max(0, Math.min(9999, dz ? Math.round(zn(wert) * 100) / 100 : Math.round(zn(wert))));
     if (!q[art]) q[art] = {};
     q[art][fld] = wert;
     step.classList.toggle('an', wert > 0);
     var inp = $('input', step); if (inp && !ruhig && !still) { inp.classList.remove('hops'); void inp.offsetWidth; inp.classList.add('hops'); }
-    if (ctx === 'd') sumUpd(!still); else if (ctx === 'f') frUpd(!still); else if (ctx === 'e') eUpd(!still); else pSumUpd(!still);
+    xUpd(ctx, !still);
     return wert;
   }
   function schritt(b, n, still) { var st = b.parentNode, inp = $('input', st), w = mengeSetzen(st, zn(inp.value) + n, still); inp.value = st.getAttribute('data-dez') ? zf(w) : w; }
@@ -3377,6 +3482,54 @@ var Core = (function () {
       if (S.ed.typ === 'pers') persUi();
     },
     art: function (b) { sheetArt(b.getAttribute('data-id')); },
+    rechAuf: function () { S.rc = null; rc(); geh('rech'); },
+    rcPa: function (b) { var c = rc(); c.pa = +b.getAttribute('data-v'); c.ov = {}; render(); },
+    rcReset: function () { var c = rc(); c.q = {}; render(); },
+    rcArtPa: function (b) {
+      var id = b.getAttribute('data-id'), a = rcArts().filter(function (x) { return x.id === id; })[0], R = rcR(), x = Core.finde(R.arts, id); if (!a) return;
+      S.ed = { typ: 'rpa', id: id };
+      sheet(esc(a.name), '<p class="hint">Welcher Preis soll für diesen Artikel gelten?</p><div class="list">' + R.pa.map(function (n, k) {
+        var v = x.p[k]; return '<button class="row" type="button" data-act="rcPaWahl" data-i="' + k + '"' + (v == null ? ' disabled' : '') + '><div class="mid"><b>' + esc(n) + (k === a.pi ? ' ✓' : '') + '</b><small>' + (v == null ? 'kein Preis eingetragen' : 'je ' + esc(x.eh)) + '</small></div><span class="amt num">' + (v == null ? '–' : eur(v)) + '</span></button>';
+      }).join('') + '</div>');
+    },
+    rcPaWahl: function (b) { var c = rc(), k = +b.getAttribute('data-i'); if (k === c.pa) delete c.ov[S.ed.id]; else c.ov[S.ed.id] = k; schliesse(); render(); },
+    rArtNeu: function () { sheetRArt(null); },
+    rArt: function (b) { sheetRArt(b.getAttribute('data-id')); },
+    rArtHoch: function (b) { rcSchieben(b.getAttribute('data-id'), -1); },
+    rArtRunter: function (b) { rcSchieben(b.getAttribute('data-id'), 1); },
+    rArtSpeichern: function () {
+      var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
+      var R = rcR(), cent = function (s) { s = String(s || '').trim(); if (!s) return null; var v = parseFloat(s.replace(/[\s€]/g, '').replace(',', '.')); return isFinite(v) && v >= 0 ? Math.round(v * 100) : null; };
+      var neu = { id: S.ed.id || undefined, n: name, eh: feld('einheit') || 'Stück', p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))] };
+      var list = R.arts.map(function (a) { return a.id === S.ed.id ? neu : a; }); if (!S.ed.id) list.push(neu);
+      rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Gespeichert', name); }, function () {});
+    },
+    rArtWeg: function (b) {
+      if (!b.classList.contains('scharf')) { b.classList.add('scharf'); b.textContent = 'Wirklich löschen?'; return; }
+      var R = rcR(); rcSpeichern({ pa: R.pa, arts: R.arts.filter(function (a) { return a.id !== S.ed.id; }) }, 'Gelöscht').then(function () { schliesse(); render(); }, function () {});
+    },
+    rArtAus: function () {
+      S.ed = { typ: 'raus' };
+      sheet('Aus Artikelliste übernehmen', '<p class="hint">Haken setzen, was in den Rechner soll. Als Preis kommt der Abteilungspreis hinein, die anderen Preise trägst du danach selbst ein. Getränke mit Kiste werden zu zwei Artikeln: Flasche und Kiste.</p>' +
+        S.cfg.arts.map(function (a) { return '<label class="sw"><span class="t">' + esc(a.name) + '<small>' + (a.typ === 'stueck' ? eur(Core.cent(a.preis)) + ' je ' + esc(a.einheit || 'Stück') : 'Flasche ' + eur(Core.cent(a.preis)) + ' · Kiste ' + eur(Core.cent(a.preis) * a.kiste)) + '</small></span><input type="checkbox" data-aus="' + esc(a.id) + '"></label>'; }).join('') +
+        '<div class="reihe"><button class="btn" data-act="rArtAusGo" data-busy>Übernehmen</button></div>');
+    },
+    rArtAusGo: function () {
+      var R = rcR(), list = R.arts.slice(), n = 0;
+      $$('#sheet [data-aus]').forEach(function (cb) {
+        if (!cb.checked) return; var a = Core.finde(S.cfg.arts, cb.getAttribute('data-aus')); if (!a) return;
+        var c = Core.cent(a.preis);
+        if (a.typ === 'stueck') { list.push({ n: a.name, eh: a.einheit || 'Stück', p: [null, c, null] }); n++; }
+        else { list.push({ n: a.name + ', Flasche', eh: 'Flasche', p: [null, c, null] }); list.push({ n: a.name + ', Kiste (' + a.kiste + ')', eh: 'Kiste', p: [null, c * a.kiste, null] }); n += 2; }
+      });
+      if (!n) { toast('Nichts ausgewählt', true); return; }
+      rcSpeichern({ pa: R.pa, arts: list }).then(function () { schliesse(); render(); feier('Übernommen', mehrzahl(n, 'Artikel', 'Artikel') + ' · Preise ergänzen'); }, function () {});
+    },
+    rPaEd: function () {
+      var R = rcR(); S.ed = { typ: 'rpaed' };
+      sheet('Preisarten umbenennen', R.pa.map(function (n, k) { return '<label class="feld"><span>Preisart ' + (k + 1) + '</span><input data-f="pa' + k + '" value="' + esc(n) + '" maxlength="20" autocomplete="off"></label>'; }).join('') + '<div class="reihe"><button class="btn" data-act="rPaSpeichern" data-busy>Speichern</button></div>');
+    },
+    rPaSpeichern: function () { var R = rcR(); rcSpeichern({ pa: [feld('pa0'), feld('pa1'), feld('pa2')], arts: R.arts }).then(function () { schliesse(); render(); feier('Gespeichert', 'Preisarten'); }, function () {}); },
     artNeu: function () { sheetArt(null); },
     artSpeichern: function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
@@ -3427,7 +3580,7 @@ var Core = (function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
       var ein = S.ed.ein === 'alle' ? true : S.ed.ein === 'wahl' ? $$('#einWahl input:checked').map(function (c) { return c.getAttribute('data-dept'); }) : [];
       var neuP = !S.ed.id;
-      tu(api('person', { p: { id: S.ed.id || undefined, name: name, hallo: feld('hallo'), gesperrt: !!feld('gesperrt'), r: { admin: feld('admin'), ein: ein, abr: false, verw: false, frei: !!feld('frei') } } }))
+      tu(api('person', { p: { id: S.ed.id || undefined, name: name, hallo: feld('hallo'), gesperrt: !!feld('gesperrt'), r: { admin: feld('admin'), ein: ein, abr: false, verw: false, frei: !!feld('frei'), rech: !!feld('rech') } } }))
         .then(function (r) { render(); if (neuP) sheetPers(r.person, true); else { schliesse(); feier('Gespeichert', name); } }, function () {});
     },
     persWeg: function (b) {

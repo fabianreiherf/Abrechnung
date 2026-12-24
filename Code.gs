@@ -380,7 +380,7 @@ var Core = (function () {
   function zahl(x, min, max) { var n = Number(String(x).replace(',', '.')); if (!isFinite(n)) n = 0; return Math.min(max, Math.max(min, n)); }
   function ganz(x, max) { return Math.round(zahl(x, 0, max || 9999)); }
   /* Einheiten: Liter, Kilogramm und Meter dürfen Dezimalstellen haben (zwei), alles andere zählt ganze Stück */
-  var EINHEITEN = ['Stück', 'Flasche', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
+  var EINHEITEN = ['Stück', 'Flasche', 'Kiste', 'Liter', 'Kilogramm', 'Gramm', 'Meter', 'Fass', 'Kasten', 'Packung', 'Portion'];
   function dez(eh) { return eh === 'Liter' || eh === 'Kilogramm' || eh === 'Meter'; }
   function menge(x, eh) { var n = zahl(x, 0, 9999.99); return dez(eh) ? Math.round(n * 100) / 100 : Math.round(n); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -442,15 +442,15 @@ var Core = (function () {
   function rechte(r) {
     r = r || {};
     var ein = r.ein === true ? true : (Array.isArray(r.ein) ? r.ein.map(function (x) { return str(x, 40); }) : []);
-    return { ein: ein, abr: !!r.abr, verw: !!r.verw, admin: !!r.admin, frei: !!r.frei };
+    return { ein: ein, abr: !!r.abr, verw: !!r.verw, admin: !!r.admin, frei: !!r.frei, rech: !!r.rech };
   }
   function erstesWort(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
   function werBin(cfg, key, adminKey) {
     if (!key) return null;
-    if (adminKey && key === adminKey) return { id: 'admin', name: cfg.set.admin || 'Admin', hallo: erstesWort(cfg.set.admin || ''), r: { ein: true, abr: true, verw: true, admin: true, frei: true }, haupt: true };
+    if (adminKey && key === adminKey) return { id: 'admin', name: cfg.set.admin || 'Admin', hallo: erstesWort(cfg.set.admin || ''), r: { ein: true, abr: true, verw: true, admin: true, frei: true, rech: true }, haupt: true };
     for (var i = 0; i < cfg.pers.length; i++) {
       var p = cfg.pers[i];
-      if (p.tok === key && !p.gesperrt) { var r = rechte(p.r); if (r.admin) { r.ein = true; r.abr = true; r.verw = true; r.frei = true; } return { id: p.id, name: p.name, hallo: p.hallo || erstesWort(p.name), r: r }; }
+      if (p.tok === key && !p.gesperrt) { var r = rechte(p.r); if (r.admin) { r.ein = true; r.abr = true; r.verw = true; r.frei = true; r.rech = true; } return { id: p.id, name: p.name, hallo: p.hallo || erstesWort(p.name), r: r }; }
     }
     return null;
   }
@@ -473,9 +473,27 @@ var Core = (function () {
     });
     if (me.r.admin) { out.storno = cfg.storno || {}; out.pers = nachSort(cfg.pers); out.set.admin = cfg.set.admin; out.set.kopie = cfg.set.kopie || []; }
     if (me.r.admin) out.set.freiMail = cfg.set.freiMail || [];
+    if (me.r.admin || me.r.rech) out.rech = rechStand(cfg);
     /* Entwürfe für freie Abrechnungen: Admins und „Abrechnen“ sehen alle, andere nur ihre eigenen */
     out.freiEntw = (cfg.freiEntw || []).filter(function (x) { return voll || x.byId === me.id; });
     return out;
+  }
+
+  /* ---------- Rechner: eigene Artikel mit mehreren Preisarten (nichts davon wird abgerechnet) ---------- */
+  var PREISARTEN = ['Einkauf', 'Abteilung', 'Spieltag'];
+  function rechStand(cfg) {
+    var r = cfg.rech || {};
+    return { pa: Array.isArray(r.pa) && r.pa.length === 3 ? r.pa : PREISARTEN.slice(), arts: Array.isArray(r.arts) ? r.arts : [] };
+  }
+  function rechNormal(d) {
+    d = d || {}; var pa = PREISARTEN.map(function (x, i) { return str(Array.isArray(d.pa) ? d.pa[i] : '', 20) || x; }), ids = {}, arts = [];
+    (Array.isArray(d.arts) ? d.arts : []).slice(0, 150).forEach(function (x) {
+      var n = str(x.n, 40); if (!n) return;
+      var id = str(x.id, 40) || 'r' + (arts.length + 1) + '-' + Math.random().toString(36).slice(2, 7); while (ids[id]) id += 'x'; ids[id] = 1;
+      var p = [0, 1, 2].map(function (i) { var v = Array.isArray(x.p) ? x.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
+      arts.push({ id: id, n: n, eh: str(x.eh, 14) || 'Stück', p: p });
+    });
+    return { pa: pa, arts: arts };
   }
 
   /* ---------- Rabatt je Kiste in Cent ---------- */
@@ -597,7 +615,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 22;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 23;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -753,6 +771,12 @@ var Core = (function () {
       });
       if (!neu.length) return { ok: false, error: 'Mindestens ein Artikel muss bleiben.' };
       cfg.arts = neu; io.saveCfg(cfg);
+      return antwort({});
+    }
+
+    if (a === 'rech') {
+      if (!me.r.admin) return { ok: false, error: 'Das darf nur ein Admin.' };
+      cfg.rech = rechNormal(req.data); io.saveCfg(cfg);
       return antwort({});
     }
 
