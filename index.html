@@ -568,6 +568,10 @@ a.btn { text-decoration: none; }
 .rcw b { font-size: 1.3rem; }
 .rcw small { opacity: .75; }
 .rcw:active { background: rgba(15,118,110,.25); }
+.rcw { background: linear-gradient(135deg, #0f766e, #14958a); border: 2px solid rgba(255,255,255,.35); color: #fff; box-shadow: 0 6px 18px rgba(15,118,110,.35); }
+.rcw small { opacity: .95; color: #fff; }
+.rcw:hover { filter: brightness(1.08); }
+.rcw:active { background: linear-gradient(135deg, #0b5e57, #0f766e); }
 
 </style>
 </head>
@@ -1277,7 +1281,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 31;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 32;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
