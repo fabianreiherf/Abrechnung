@@ -1270,7 +1270,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 27;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 28;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2178,6 +2178,7 @@ var Core = (function () {
     var eh = $('#sheet [data-f="zeh"]').value, e1 = $('#sheet [data-f="einheit"]').value || 'Stück', zm = $('#sheet [data-f="zm"]');
     /* Ist die erste Einheit ein Gebinde (z. B. Kiste), passt „kleiner“ besser, solange nichts bewusst gewählt wurde */
     if (!S.ed.zmWahl && eh && zm.value === 'ab' && ['Kiste', 'Kasten', 'Fass', 'Packung'].indexOf(e1) >= 0 && ['Flasche', 'Glas', 'Stück', 'Liter', 'Portion'].indexOf(eh) >= 0) zm.value = 'teil';
+    $$('#sheet [data-pl]').forEach(function (sp) { sp.textContent = sp.getAttribute('data-n') + '-Preis je ' + (sp.getAttribute('data-pl') === 'zp' ? eh : e1) + ' (€, leer = keiner)'; });
     var m = zm.value;
     $('#rzRest').hidden = !eh; $('#rzAb').hidden = m === 'eigen'; $('#rzEigen').hidden = m !== 'eigen';
     var l = $('#rzAbL'); if (l) l.textContent = m === 'teil' ? 'Wie viele ' + eh + ' sind in einer ' + e1 + '?' : 'Wie viele ' + e1 + ' sind in einer ' + eh + '?';
@@ -2186,7 +2187,7 @@ var Core = (function () {
     var R = rcR(), a = id ? Core.finde(R.arts, id) : { n: '', eh: 'Stück', p: [null, null, null], z: null };
     var z = a.z || { eh: '', m: 'ab', ks: '', p: [null, null, null] };
     S.ed = { typ: 'rart', id: id || null, zmWahl: !!id };
-    var pf = function (pre, arr, extra) { return R.pa.map(function (n, k) { return '<label class="feld"><span>' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="' + pre + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (arr[k] == null ? '' : euroFeld(arr[k] / 100)) + '"></label>'; }).join(''); };
+    var pf = function (pre, arr, extra) { return R.pa.map(function (n, k) { return '<label class="feld"><span data-pl="' + pre + '" data-n="' + esc(n) + '">' + esc(n) + '-Preis (€, leer = keiner)</span><input data-f="' + pre + k + '" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (arr[k] == null ? '' : euroFeld(arr[k] / 100)) + '"></label>'; }).join(''); };
     sheet(id ? 'Rechner-Artikel' : 'Neuer Rechner-Artikel',
       '<label class="feld"><span>Name</span><input data-f="name" value="' + esc(a.n) + '" maxlength="40" autocomplete="off" placeholder="z. B. Fassbier"></label>' +
       '<div class="title klein">Erste Einheit</div>' + ehWahl(a.eh || 'Stück') + pf('p', a.p) +
