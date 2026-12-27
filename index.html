@@ -563,6 +563,12 @@ a.btn { text-decoration: none; }
 .gk-l small.rot { color: #c0392b; font-weight: 700; }
 .title.klein { font-size: .95rem; margin: 14px 0 4px; }
 
+.rcwahl { display: grid; gap: 12px; margin: 14px 0; }
+.rcw { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 20px 18px; border-radius: 18px; border: 2px solid #0f766e; background: rgba(15,118,110,.10); color: inherit; font: inherit; text-align: left; }
+.rcw b { font-size: 1.3rem; }
+.rcw small { opacity: .75; }
+.rcw:active { background: rgba(15,118,110,.25); }
+
 </style>
 </head>
 <body>
@@ -1271,7 +1277,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 29;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 30;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2107,7 +2113,7 @@ var Core = (function () {
   }
 
   /* ================= Rechner (rechnet nur, speichert nichts) ================= */
-  function rc() { return S.rc || (S.rc = { pa: 1, ov: {}, q: {} }); }
+  function rc() { return S.rc || (S.rc = { pa: null, ov: {}, q: {} }); }
   function rcR() { var R = (S.cfg && S.cfg.rech) || {}; return { pa: R.pa && R.pa.length === 3 ? R.pa : ['Einkauf', 'Abteilung', 'Spieltag'], arts: R.arts || [] }; }
   /* Preis der zweiten Einheit: eigener Preis, größer (erste × Anzahl) oder kleiner (erste ÷ Anzahl) */
   function rcZPreis(x, k) {
@@ -2136,7 +2142,9 @@ var Core = (function () {
       '<button type="button" class="rcpa' + (a.kein || a.kein2 ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + ' · ' + preis + '</span><i>Preis ändern</i></button></section>';
   }
   function vRech() {
-    var R = rcR(), c = rc(), arts = rcArts();
+    var R = rcR(), c = rc();
+    if (c.pa == null) return '<p class="frage">Mit welchem Preis willst du rechnen?</p><div class="rcwahl">' + R.pa.map(function (n, i) { return '<button type="button" class="rcw" data-act="rcPa" data-v="' + i + '"><b>' + esc(n) + '</b><small>Preis wählen und rechnen</small></button>'; }).join('') + '</div><p class="hint">Den Preis kannst du im Rechner später oben wieder wechseln.</p>';
+    var arts = rcArts();
     var h = '<p class="frage">Welcher Preis?</p><div class="seg rcseg">' + R.pa.map(function (n, i) { return '<button type="button" data-act="rcPa" data-v="' + i + '" aria-pressed="' + (c.pa === i) + '">' + esc(n) + '</button>'; }).join('') + '</div>';
     if (!arts.length) h += '<section class="card"><p class="hint">Noch keine Rechner-Artikel angelegt.' + (rechte().admin ? ' Du findest sie unter Zahnrad → Rechner-Artikel.' : ' Ein Admin legt sie in den Einstellungen an.') + '</p></section>';
     h += '<div class="gks">' + arts.map(rcKarte).join('') + xKarte('r') + '</div>';
