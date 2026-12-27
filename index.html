@@ -1277,7 +1277,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 30;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 31;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2133,12 +2133,17 @@ var Core = (function () {
   function rcZeile(a, fld, eh, pr, kein, wert) {
     return '<div class="gk-zeile"><div class="gk-l"><b>' + esc(eh) + '</b><small class="num' + (kein ? ' rot' : '') + '">' + (kein ? 'kein Preis' : 'je ' + eur(pr)) + '</small></div>' + zaehler('r', a.id, fld, wert, eh + ' ' + a.name, Core.dez(eh)) + '</div>';
   }
+  /* Größenordnung der Einheiten: die kleinere Einheit steht im Rechner oben */
+  function rcRang(eh) { var r = { 'Gramm': 1, 'Glas': 1, 'Portion': 1, 'Stück': 1, 'Flasche': 2, 'Meter': 2, 'Liter': 3, 'Kilogramm': 3, 'Packung': 3, 'Kasten': 4, 'Kiste': 4, 'Fass': 5 }; return r[eh] || 2; }
   function rcKarte(a, i) {
     var q = rc().q[a.id] || {}, sorte = artSorte({ name: a.name, typ: a.z ? 'kiste' : 'stueck', id: a.id }, i), R = rcR();
-    var preis = a.kein && (!a.z || a.kein2) ? 'kein Preis eingetragen' : eur(a.pr) + (a.z ? ' · ' + (a.kein2 ? 'kein Preis' : eur(a.pr2)) : '');
+    var e1 = rcRang(a.einheit), tausch = !!a.z && (a.z.m === 'teil' || (a.z.m === 'eigen' && rcRang(a.z.eh) < e1));
+    var p1 = a.kein ? 'kein Preis' : eur(a.pr), p2 = a.z ? (a.kein2 ? 'kein Preis' : eur(a.pr2)) : '';
+    var preis = a.kein && (!a.z || a.kein2) ? 'kein Preis eingetragen' : tausch ? p2 + ' · ' + p1 : p1 + (a.z ? ' · ' + p2 : '');
+    var z1 = rcZeile(a, 'f', a.einheit, a.pr, a.kein, q.f), z2 = a.z ? rcZeile(a, 'k', a.z.eh, a.pr2, a.kein2, q.k) : '';
     return '<section class="gk gk-' + sorte + ((q.k || q.f) ? ' an' : '') + '" style="--i:' + i + '" data-gk="' + esc(a.id) + '">' +
       '<div class="gk-kopf"><span class="gk-ic" aria-hidden="true"><svg viewBox="0 0 24 24">' + (SYMBOL[sorte] || SYMBOL.bier) + '</svg></span><div class="gk-t"><h2>' + esc(a.name) + '</h2></div><span class="gk-sum num" data-sum="' + esc(a.id) + '" hidden></span></div>' +
-      rcZeile(a, 'f', a.einheit, a.pr, a.kein, q.f) + (a.z ? rcZeile(a, 'k', a.z.eh, a.pr2, a.kein2, q.k) : '') +
+      (tausch ? z2 + z1 : z1 + z2) +
       '<button type="button" class="rcpa' + (a.kein || a.kein2 ? ' kein' : '') + (a.abw ? ' abw' : '') + '" data-act="rcArtPa" data-id="' + esc(a.id) + '"><span>' + esc(R.pa[a.pi]) + ' · ' + preis + '</span><i>Preis ändern</i></button></section>';
   }
   function vRech() {
