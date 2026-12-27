@@ -1122,7 +1122,8 @@ var Core = (function () {
     var eh = str(z.eh, 14); if (!eh) return null;
     if (z.m === 'eigen') return { eh: eh, m: 'eigen', p: [0, 1, 2].map(function (i) { var v = Array.isArray(z.p) ? z.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; }) };
     var ks = Math.max(0, Math.min(999, Math.round(Number(z.ks)) || 0)); if (!ks) return null;
-    return { eh: eh, m: z.m === 'teil' ? 'teil' : 'ab', ks: ks };
+    var zp = [0, 1, 2].map(function (i) { var v = Array.isArray(z.p) ? z.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; });
+    return { eh: eh, m: z.m === 'teil' ? 'teil' : 'ab', ks: ks, p: zp };
   }
   function rechStand(cfg) {
     var r = cfg.rech || {}, arts = Array.isArray(r.arts) ? r.arts : [], out = [];
@@ -1270,7 +1271,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 28;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 29;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
@@ -2111,8 +2112,8 @@ var Core = (function () {
   /* Preis der zweiten Einheit: eigener Preis, größer (erste × Anzahl) oder kleiner (erste ÷ Anzahl) */
   function rcZPreis(x, k) {
     var z = x.z, v = x.p && x.p[k]; if (!z) return null;
-    if (z.m === 'eigen') return z.p && z.p[k] != null ? z.p[k] : null;
-    if (v == null) return null;
+    if (z.p && z.p[k] != null) return z.p[k];
+    if (z.m === 'eigen' || v == null) return null;
     return z.m === 'teil' ? Math.round(v / z.ks) : v * z.ks;
   }
   function rcArts() {
@@ -2180,7 +2181,7 @@ var Core = (function () {
     if (!S.ed.zmWahl && eh && zm.value === 'ab' && ['Kiste', 'Kasten', 'Fass', 'Packung'].indexOf(e1) >= 0 && ['Flasche', 'Glas', 'Stück', 'Liter', 'Portion'].indexOf(eh) >= 0) zm.value = 'teil';
     $$('#sheet [data-pl]').forEach(function (sp) { sp.textContent = sp.getAttribute('data-n') + '-Preis je ' + (sp.getAttribute('data-pl') === 'zp' ? eh : e1) + ' (€, leer = keiner)'; });
     var m = zm.value;
-    $('#rzRest').hidden = !eh; $('#rzAb').hidden = m === 'eigen'; $('#rzEigen').hidden = m !== 'eigen';
+    $('#rzRest').hidden = !eh; $('#rzAb').hidden = m === 'eigen'; $('#rzEigen').hidden = !eh; var hh = $('#rzEHint'); if (hh) hh.hidden = m === 'eigen';
     var l = $('#rzAbL'); if (l) l.textContent = m === 'teil' ? 'Wie viele ' + eh + ' sind in einer ' + e1 + '?' : 'Wie viele ' + e1 + ' sind in einer ' + eh + '?';
   }
   function sheetRArt(id) {
@@ -2195,7 +2196,7 @@ var Core = (function () {
       '<label class="feld"><span>Zweite Einheit</span><select data-f="zeh" data-in="rzUi"><option value="">– keine –</option>' + Core.EINHEITEN.map(function (e) { return '<option' + (z.eh === e ? ' selected' : '') + '>' + e + '</option>'; }).join('') + '</select></label>' +
       '<div id="rzRest"><label class="feld"><span>Preis der zweiten Einheit</span><select data-f="zm" data-in="rzUi"><option value="ab"' + (z.m === 'ab' ? ' selected' : '') + '>Größer, rechnet sich aus der ersten (z. B. Kiste aus dem Flaschenpreis)</option><option value="teil"' + (z.m === 'teil' ? ' selected' : '') + '>Kleiner, rechnet sich aus der ersten (z. B. Flasche aus dem Kistenpreis)</option><option value="eigen"' + (z.m === 'eigen' ? ' selected' : '') + '>Eigener Preis</option></select></label>' +
       '<label class="feld" id="rzAb"><span id="rzAbL"></span><input data-f="zks" inputmode="numeric" autocomplete="off" value="' + (z.ks || '') + '"></label>' +
-      '<div id="rzEigen">' + pf('zp', z.p || [null, null, null]) + '</div></div>' +
+      '<div id="rzEigen">' + '<p class="hint" id="rzEHint">Eigene Preise sind freiwillig: Was du hier eintragest, gilt statt der Berechnung. Leere Felder werden weiter aus der ersten Einheit berechnet.</p>' + pf('zp', z.p || [null, null, null]) + '</div></div>' +
       '<div class="reihe">' + (id ? '<button class="btn rot" data-act="rArtWeg" data-busy>Löschen</button>' : '') + '<button class="btn" data-act="rArtSpeichern" data-busy>Speichern</button></div>');
     rzUi();
   }
@@ -3561,7 +3562,7 @@ var Core = (function () {
       var name = feld('name'); if (!name) { toast('Name fehlt', true); return; }
       var R = rcR(), cent = function (s) { s = String(s || '').trim(); if (!s) return null; var v = parseFloat(s.replace(/[\s€]/g, '').replace(',', '.')); return isFinite(v) && v >= 0 ? Math.round(v * 100) : null; };
       var zeh = feld('zeh'), zm = feld('zm'), zks = Math.round(Number(String(feld('zks') || '').replace(',', '.'))) || 0, z = null;
-      if (zeh && zm !== 'eigen') { if (zks < 1) { toast('Anzahl in der zweiten Einheit fehlt', true); return; } z = { eh: zeh, m: zm === 'teil' ? 'teil' : 'ab', ks: zks }; }
+      if (zeh && zm !== 'eigen') { if (zks < 1) { toast('Anzahl in der zweiten Einheit fehlt', true); return; } z = { eh: zeh, m: zm === 'teil' ? 'teil' : 'ab', ks: zks, p: [cent(feld('zp0')), cent(feld('zp1')), cent(feld('zp2'))] }; }
       else if (zeh) z = { eh: zeh, m: 'eigen', p: [cent(feld('zp0')), cent(feld('zp1')), cent(feld('zp2'))] };
       var neu = { id: S.ed.id || undefined, n: name, eh: feld('einheit') || 'Stück', p: [cent(feld('p0')), cent(feld('p1')), cent(feld('p2'))], z: z };
       var list = R.arts.map(function (a) { return a.id === S.ed.id ? neu : a; }); if (!S.ed.id) list.push(neu);
