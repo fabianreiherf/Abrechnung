@@ -489,7 +489,7 @@ var Core = (function () {
     var eh = str(z.eh, 14); if (!eh) return null;
     if (z.m === 'eigen') return { eh: eh, m: 'eigen', p: [0, 1, 2].map(function (i) { var v = Array.isArray(z.p) ? z.p[i] : null; if (v === null || v === undefined || v === '') return null; v = Math.round(Number(v)); return isFinite(v) && v >= 0 && v <= 1000000 ? v : null; }) };
     var ks = Math.max(0, Math.min(999, Math.round(Number(z.ks)) || 0)); if (!ks) return null;
-    return { eh: eh, m: 'ab', ks: ks };
+    return { eh: eh, m: z.m === 'teil' ? 'teil' : 'ab', ks: ks };
   }
   function rechStand(cfg) {
     var r = cfg.rech || {}, arts = Array.isArray(r.arts) ? r.arts : [], out = [];
@@ -637,7 +637,7 @@ var Core = (function () {
   /* ---------- Anfragen bearbeiten ----------
      io: { adminKey, cfg(), saveCfg(c), entries(monate|null), add(e), del(ids), mail(o), now(), id(),
            ablegen(o) → { fid, url }, archivAdd(rec), archivListe(), archivHol(id), archivSetze(rec), altVersand() } */
-  var APP = 'sve-getraenke-abrechnung', VERSION = 26;
+  var APP = 'sve-getraenke-abrechnung', VERSION = 27;
   /* Jede Antwort trägt die Kennung, damit die App merkt, wenn sie mit einem anderen Skript verbunden ist */
   function handle(req, io) { var r = bearbeite(req, io); r.app = APP; r.v = VERSION; return r; }
   function bearbeite(req, io) {
